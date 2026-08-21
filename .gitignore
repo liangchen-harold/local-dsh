@@ -1,0 +1,7 @@
+.build/
+dist/
+node_modules/
+src-tauri/target/
+Makefile.local
+*.log
+.DS_Store

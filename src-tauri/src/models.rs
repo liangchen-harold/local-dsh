@@ -1,0 +1,650 @@
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
+    net::TcpListener,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use reqwest::{StatusCode, blocking::Client, header::RANGE};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::{
+    dsh::HostState,
+    error::{AppError, AppResult},
+    runtime::safe_join,
+};
+
+const CATALOG_JSON: &str = include_str!(env!("DSH_MODEL_CATALOG_PATH"));
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Catalog {
+    schema_version: u32,
+    models: Vec<ModelDefinition>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelDefinition {
+    id: String,
+    label: String,
+    description: String,
+    alias: String,
+    files: Vec<ModelFile>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelFile {
+    role: String,
+    file_name: String,
+    source_file_name: String,
+    url: String,
+    size: u64,
+    sha256: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelStatus {
+    #[serde(flatten)]
+    model: ModelDefinition,
+    installed: bool,
+    downloading: bool,
+    total_size: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgress {
+    model_id: String,
+    state: String,
+    file_role: Option<String>,
+    received_bytes: u64,
+    total_bytes: u64,
+    message: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelInstallation {
+    schema_version: u32,
+    model_id: String,
+    installed_at_unix: u64,
+    files: Vec<InstalledFile>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstalledFile {
+    role: String,
+    file_name: String,
+    size: u64,
+    sha256: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlamaStatus {
+    pub state: String,
+    pub model_id: Option<String>,
+    pub endpoint: Option<String>,
+    pub message: Option<String>,
+}
+
+impl LlamaStatus {
+    pub fn stopped() -> Self {
+        Self {
+            state: "stopped".into(),
+            model_id: None,
+            endpoint: None,
+            message: None,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn model_catalog(state: tauri::State<'_, HostState>) -> Result<Vec<ModelStatus>, String> {
+    let catalog = catalog().map_err(|error| error.to_string())?;
+    let home = dsh_home().map_err(|error| error.to_string())?;
+    let downloading = state.downloads.lock().expect("download state poisoned");
+    Ok(catalog
+        .models
+        .into_iter()
+        .map(|model| {
+            let installed = installation_valid(&home, &model);
+            let is_downloading = downloading.contains_key(&model.id);
+            let total_size = model.files.iter().map(|file| file.size).sum();
+            ModelStatus {
+                model,
+                installed,
+                downloading: is_downloading,
+                total_size,
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub fn start_model_download(app: AppHandle, model_id: String) -> Result<(), String> {
+    let model = find_model(&model_id).map_err(|error| error.to_string())?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let state = app.state::<HostState>();
+        let mut downloads = state.downloads.lock().expect("download state poisoned");
+        if downloads.contains_key(&model_id) {
+            return Err(format!("模型 {model_id} 已在下载"));
+        }
+        downloads.insert(model_id.clone(), cancel.clone());
+    }
+    thread::spawn(move || {
+        let result = download_model(&app, &model, &cancel);
+        app.state::<HostState>()
+            .downloads
+            .lock()
+            .expect("download state poisoned")
+            .remove(&model.id);
+        let progress = match result {
+            Ok(()) => DownloadProgress {
+                model_id: model.id,
+                state: "completed".into(),
+                file_role: None,
+                received_bytes: model.files.iter().map(|file| file.size).sum(),
+                total_bytes: model.files.iter().map(|file| file.size).sum(),
+                message: None,
+            },
+            Err(error) => DownloadProgress {
+                model_id: model.id,
+                state: if cancel.load(Ordering::Relaxed) {
+                    "cancelled"
+                } else {
+                    "failed"
+                }
+                .into(),
+                file_role: None,
+                received_bytes: 0,
+                total_bytes: model.files.iter().map(|file| file.size).sum(),
+                message: Some(error.to_string()),
+            },
+        };
+        let _ = app.emit("model-download-progress", progress);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_model_download(state: tauri::State<'_, HostState>, model_id: String) {
+    if let Some(cancel) = state
+        .downloads
+        .lock()
+        .expect("download state poisoned")
+        .get(&model_id)
+    {
+        cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+pub fn llama_status(state: tauri::State<'_, HostState>) -> LlamaStatus {
+    state
+        .llama_status
+        .lock()
+        .expect("llama status poisoned")
+        .clone()
+}
+
+#[tauri::command]
+pub async fn start_llama(
+    app: AppHandle,
+    model_id: String,
+    port: Option<u16>,
+) -> Result<LlamaStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        start_llama_inner(&app, &model_id, port.unwrap_or(0))
+    })
+    .await
+    .map_err(|error| format!("llama-server task failed: {error}"))?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn stop_llama(app: AppHandle) -> LlamaStatus {
+    stop_llama_inner(&app);
+    let status = LlamaStatus::stopped();
+    *app.state::<HostState>()
+        .llama_status
+        .lock()
+        .expect("llama status poisoned") = status.clone();
+    let _ = app.emit("llama-status", &status);
+    status
+}
+
+fn catalog() -> AppResult<Catalog> {
+    let catalog: Catalog = serde_json::from_str(CATALOG_JSON)?;
+    if catalog.schema_version != 1 {
+        return Err(AppError::Message(format!(
+            "unsupported model catalog schema {}",
+            catalog.schema_version
+        )));
+    }
+    Ok(catalog)
+}
+
+fn find_model(id: &str) -> AppResult<ModelDefinition> {
+    catalog()?
+        .models
+        .into_iter()
+        .find(|model| model.id == id)
+        .ok_or_else(|| AppError::Message(format!("unknown model: {id}")))
+}
+
+fn dsh_home() -> AppResult<PathBuf> {
+    if let Some(value) = std::env::var_os("DSH_HOME").filter(|value| !value.is_empty()) {
+        return Ok(PathBuf::from(value));
+    }
+    dirs::home_dir()
+        .map(|home| home.join(".dsh"))
+        .ok_or_else(|| AppError::Message("cannot resolve standard DSH home".into()))
+}
+
+fn model_dir(home: &Path, id: &str) -> PathBuf {
+    home.join("models").join(id)
+}
+
+fn installation_valid(home: &Path, model: &ModelDefinition) -> bool {
+    let directory = model_dir(home, &model.id);
+    let marker = directory.join("installation.json");
+    let Ok(data) = fs::read(marker) else {
+        return false;
+    };
+    let Ok(installation) = serde_json::from_slice::<ModelInstallation>(&data) else {
+        return false;
+    };
+    installation.schema_version == 1
+        && installation.model_id == model.id
+        && model.files.iter().all(|file| {
+            let path = directory.join(&file.file_name);
+            path.metadata()
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() == file.size)
+                && installation.files.iter().any(|installed| {
+                    installed.role == file.role
+                        && installed.file_name == file.file_name
+                        && installed.size == file.size
+                        && installed.sha256 == file.sha256
+                })
+        })
+}
+
+fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool) -> AppResult<()> {
+    let home = dsh_home()?;
+    let directory = model_dir(&home, &model.id);
+    let partials = home.join("models").join(".downloads").join(&model.id);
+    fs::create_dir_all(&directory)
+        .map_err(|error| AppError::io("create model directory", &directory, error))?;
+    fs::create_dir_all(&partials)
+        .map_err(|error| AppError::io("create model download directory", &partials, error))?;
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(12 * 60 * 60))
+        .build()?;
+    for file in &model.files {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(AppError::Message("模型下载已取消".into()));
+        }
+        let destination = directory.join(&file.file_name);
+        if file_matches(&destination, file)? {
+            continue;
+        }
+        let part = partials.join(format!("{}.part", file.file_name));
+        download_file(app, &client, model, file, &part, cancel)?;
+        if fs::metadata(&part)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0)
+            != file.size
+        {
+            return Err(AppError::Message(format!(
+                "{} 下载大小不符",
+                file.source_file_name
+            )));
+        }
+        let actual = sha256_file(&part)?;
+        if actual != file.sha256 {
+            let _ = fs::remove_file(&part);
+            return Err(AppError::Message(format!(
+                "{} SHA-256 校验失败",
+                file.source_file_name
+            )));
+        }
+        if destination.exists() {
+            fs::remove_file(&destination)
+                .map_err(|error| AppError::io("replace model file", &destination, error))?;
+        }
+        fs::rename(&part, &destination)
+            .map_err(|error| AppError::io("install model file", &destination, error))?;
+    }
+    let installation = ModelInstallation {
+        schema_version: 1,
+        model_id: model.id.clone(),
+        installed_at_unix: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+        files: model
+            .files
+            .iter()
+            .map(|file| InstalledFile {
+                role: file.role.clone(),
+                file_name: file.file_name.clone(),
+                size: file.size,
+                sha256: file.sha256.clone(),
+            })
+            .collect(),
+    };
+    let marker = directory.join("installation.json");
+    let temporary = directory.join("installation.json.part");
+    fs::write(&temporary, serde_json::to_vec_pretty(&installation)?)
+        .map_err(|error| AppError::io("write model installation marker", &temporary, error))?;
+    fs::rename(&temporary, &marker)
+        .map_err(|error| AppError::io("install model marker", &marker, error))?;
+    Ok(())
+}
+
+fn download_file(
+    app: &AppHandle,
+    client: &Client,
+    model: &ModelDefinition,
+    file: &ModelFile,
+    part: &Path,
+    cancel: &AtomicBool,
+) -> AppResult<()> {
+    let mut received = fs::metadata(part)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    if received > file.size {
+        fs::remove_file(part)
+            .map_err(|error| AppError::io("reset invalid partial model", part, error))?;
+        received = 0;
+    }
+    let mut request = client.get(&file.url);
+    if received > 0 {
+        request = request.header(RANGE, format!("bytes={received}-"));
+    }
+    let mut response = request.send()?;
+    let append = received > 0 && response.status() == StatusCode::PARTIAL_CONTENT;
+    if !response.status().is_success() {
+        return Err(AppError::Message(format!(
+            "下载 {} 失败: HTTP {}",
+            file.source_file_name,
+            response.status()
+        )));
+    }
+    if !append {
+        received = 0;
+    }
+    let mut output = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(part)
+        .map_err(|error| AppError::io("open partial model file", part, error))?;
+    if append {
+        output
+            .seek(SeekFrom::End(0))
+            .map_err(|error| AppError::io("seek partial model file", part, error))?;
+    } else {
+        output
+            .set_len(0)
+            .map_err(|error| AppError::io("reset partial model file", part, error))?;
+    }
+    let mut buffer = vec![0_u8; 1024 * 1024];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            output
+                .flush()
+                .map_err(|error| AppError::io("flush partial model file", part, error))?;
+            return Err(AppError::Message("模型下载已取消".into()));
+        }
+        let count = response
+            .read(&mut buffer)
+            .map_err(|error| AppError::Message(format!("读取模型下载响应: {error}")))?;
+        if count == 0 {
+            break;
+        }
+        output
+            .write_all(&buffer[..count])
+            .map_err(|error| AppError::io("write partial model file", part, error))?;
+        received += count as u64;
+        let _ = app.emit(
+            "model-download-progress",
+            DownloadProgress {
+                model_id: model.id.clone(),
+                state: "running".into(),
+                file_role: Some(file.role.clone()),
+                received_bytes: received,
+                total_bytes: file.size,
+                message: None,
+            },
+        );
+    }
+    output
+        .flush()
+        .map_err(|error| AppError::io("flush partial model file", part, error))?;
+    Ok(())
+}
+
+fn file_matches(path: &Path, file: &ModelFile) -> AppResult<bool> {
+    if !path
+        .metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == file.size)
+    {
+        return Ok(false);
+    }
+    Ok(sha256_file(path)? == file.sha256)
+}
+
+fn sha256_file(path: &Path) -> AppResult<String> {
+    let mut input =
+        File::open(path).map_err(|error| AppError::io("open file for checksum", path, error))?;
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0_u8; 1024 * 1024];
+    loop {
+        let count = input
+            .read(&mut buffer)
+            .map_err(|error| AppError::io("read file for checksum", path, error))?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn start_llama_inner(
+    app: &AppHandle,
+    model_id: &str,
+    requested_port: u16,
+) -> AppResult<LlamaStatus> {
+    let model = find_model(model_id)?;
+    let home = dsh_home()?;
+    if !installation_valid(&home, &model) {
+        return Err(AppError::Message(format!(
+            "模型 {} 尚未完整安装",
+            model.label
+        )));
+    }
+    stop_llama_inner(app);
+    let state = app.state::<HostState>();
+    let runtime = state
+        .runtime
+        .lock()
+        .expect("runtime state poisoned")
+        .clone()
+        .ok_or_else(|| AppError::Message("内置 runtime 尚未就绪".into()))?;
+    let executable = safe_join(&runtime.root, &runtime.manifest.entries.llama_server)?;
+    let directory = model_dir(&home, &model.id);
+    let model_file = model
+        .files
+        .iter()
+        .find(|file| file.role == "model")
+        .ok_or_else(|| AppError::Message("model catalog has no main model file".into()))?;
+    let mmproj_file = model
+        .files
+        .iter()
+        .find(|file| file.role == "mmproj")
+        .ok_or_else(|| AppError::Message("model catalog has no mmproj file".into()))?;
+    let port = if requested_port == 0 {
+        reserve_port()?
+    } else {
+        requested_port
+    };
+    let logs = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| AppError::Message(format!("resolve app local data directory: {error}")))?
+        .join("logs");
+    fs::create_dir_all(&logs)
+        .map_err(|error| AppError::io("create log directory", &logs, error))?;
+    let log_path = logs.join("llama-server.log");
+    let stdout = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&log_path)
+        .map_err(|error| AppError::io("open llama-server log", &log_path, error))?;
+    let stderr = stdout
+        .try_clone()
+        .map_err(|error| AppError::io("clone llama-server log", &log_path, error))?;
+    let mut command = Command::new(&executable);
+    command
+        .arg("-m")
+        .arg(directory.join(&model_file.file_name))
+        .arg("--mmproj")
+        .arg(directory.join(&mmproj_file.file_name))
+        .arg("--alias")
+        .arg(&model.alias)
+        .arg("--host")
+        .arg("127.0.0.1")
+        .arg("--port")
+        .arg(port.to_string())
+        .arg("--ctx-size")
+        .arg("32768")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr));
+    hide_console(&mut command);
+    let child = command
+        .spawn()
+        .map_err(|error| AppError::io("start llama-server", &executable, error))?;
+    *state
+        .llama_child
+        .lock()
+        .expect("llama child state poisoned") = Some(child);
+    let starting = LlamaStatus {
+        state: "starting".into(),
+        model_id: Some(model.id.clone()),
+        endpoint: None,
+        message: None,
+    };
+    *state.llama_status.lock().expect("llama status poisoned") = starting.clone();
+    let _ = app.emit("llama-status", &starting);
+    let endpoint = format!("http://127.0.0.1:{port}");
+    let client = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(1))
+        .build()?;
+    for _ in 0..120 {
+        let exited = {
+            let mut child = state
+                .llama_child
+                .lock()
+                .expect("llama child state poisoned");
+            match child.as_mut() {
+                Some(child) => child
+                    .try_wait()
+                    .map_err(|error| AppError::io("check llama-server", &executable, error))?
+                    .is_some(),
+                None => true,
+            }
+        };
+        if exited {
+            break;
+        }
+        let vision_ready = client
+            .get(format!("{endpoint}/props"))
+            .send()
+            .ok()
+            .filter(|response| response.status().is_success())
+            .and_then(|response| response.json::<serde_json::Value>().ok())
+            .and_then(|props| {
+                props
+                    .pointer("/modalities/vision")
+                    .and_then(serde_json::Value::as_bool)
+            })
+            == Some(true);
+        if vision_ready {
+            let ready = LlamaStatus {
+                state: "ready".into(),
+                model_id: Some(model.id),
+                endpoint: Some(endpoint),
+                message: None,
+            };
+            *state.llama_status.lock().expect("llama status poisoned") = ready.clone();
+            let _ = app.emit("llama-status", &ready);
+            return Ok(ready);
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    stop_llama_inner(app);
+    let failed = LlamaStatus {
+        state: "failed".into(),
+        model_id: Some(model.id),
+        endpoint: None,
+        message: Some(format!(
+            "llama-server 未能在 60 秒内启动；日志：{}",
+            log_path.display()
+        )),
+    };
+    *state.llama_status.lock().expect("llama status poisoned") = failed.clone();
+    let _ = app.emit("llama-status", &failed);
+    Ok(failed)
+}
+
+fn stop_llama_inner(app: &AppHandle) {
+    if let Some(mut child) = app
+        .state::<HostState>()
+        .llama_child
+        .lock()
+        .expect("llama child state poisoned")
+        .take()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn reserve_port() -> AppResult<u16> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|error| AppError::Message(format!("reserve llama-server port: {error}")))?;
+    Ok(listener
+        .local_addr()
+        .map_err(|error| AppError::Message(format!("read llama-server port: {error}")))?
+        .port())
+}
+
+#[cfg(windows)]
+fn hide_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    command.creation_flags(0x0800_0000);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_command: &mut Command) {}

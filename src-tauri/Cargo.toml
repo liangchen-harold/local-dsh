@@ -1,0 +1,26 @@
+[package]
+name = "local-dsh-desktop"
+version = "0.1.0"
+description = "Portable desktop host for DeepSeek Harness"
+edition = "2024"
+rust-version = "1.85"
+
+[lib]
+name = "local_dsh_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dirs = "6"
+flate2 = "1"
+fs2 = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = "0.4"
+tauri = { version = "2", features = [] }
+thiserror = "2"
+url = "2"

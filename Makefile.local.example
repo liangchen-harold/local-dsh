@@ -1,0 +1,4 @@
+# 本文件中的机器本地设置不会提交。复制为 Makefile.local 后修改。
+# HTTP_PROXY := http://127.0.0.1:7890
+# HTTPS_PROXY := http://127.0.0.1:7890
+# TARGET_PLATFORM := darwin-arm64

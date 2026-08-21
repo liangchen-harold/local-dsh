@@ -1,0 +1,35 @@
+{
+  "version": "b10549",
+  "targets": {
+    "darwin-arm64": {
+      "filename": "llama-b10549-bin-macos-arm64.tar.gz",
+      "sha256": "71e4b31afb020d6b71894eb8d1f2c0693038aec3f41f672f9fafb5055c8f2226",
+      "size": 11093286
+    },
+    "darwin-x64": {
+      "filename": "llama-b10549-bin-macos-x64.tar.gz",
+      "sha256": "94177680843a187881ae54021bbad8211c40797cab0df923ef17ee735e3ade09",
+      "size": 11395189
+    },
+    "linux-arm64": {
+      "filename": "llama-b10549-bin-ubuntu-arm64.tar.gz",
+      "sha256": "461d4b8775807fe39a418ea82b69c477e0e861ab8c5141af20d9c2c4975a3f2a",
+      "size": 13536090
+    },
+    "linux-x64": {
+      "filename": "llama-b10549-bin-ubuntu-x64.tar.gz",
+      "sha256": "66b26d8cb3ab8edaf5a12bfe642b8f00844925f614f196a96a222b7ed1582c1d",
+      "size": 16675230
+    },
+    "win32-arm64": {
+      "filename": "llama-b10549-bin-win-cpu-arm64.zip",
+      "sha256": "88453b6c9ca186885ac22b3505f5591381068d830ebc622a499af73a3607d8c2",
+      "size": 12339627
+    },
+    "win32-x64": {
+      "filename": "llama-b10549-bin-win-cpu-x64.zip",
+      "sha256": "11d38f2ed878489b2c3d02b3d1a67683c02fbfb3d265876b9ede749a8dff5f1c",
+      "size": 18581129
+    }
+  }
+}

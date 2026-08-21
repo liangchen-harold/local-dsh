@@ -1,0 +1,14 @@
+.models-page { display: block; }
+.models-page main { width: min(46rem, calc(100vw - 3rem)); margin: 2rem auto; text-align: left; }
+header { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+header h1 { margin-bottom: 0.35rem; }
+header p { margin-top: 0; }
+code { color: #a7bdff; }
+.model-list { display: grid; gap: 0.8rem; margin: 1.5rem 0; }
+.model-card, .service { border: 1px solid #263044; border-radius: 0.85rem; padding: 1rem 1.1rem; background: rgba(24, 31, 44, 0.76); }
+.model-card h2, .service h2 { margin: 0 0 0.3rem; font-size: 1.05rem; }
+.model-card p { margin: 0.3rem 0 0.8rem; }
+.meta { color: #78869c; font-size: 0.84rem; }
+.actions { display: flex; align-items: center; gap: 0.6rem; }
+.secondary { background: transparent; border-color: #44516a; color: #c8d1df; }
+.progress { flex: 1; color: #90a0b7; font-size: 0.85rem; }

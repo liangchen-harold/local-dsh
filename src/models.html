@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>本地模型 · Local DSH</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./models.css" />
+  </head>
+  <body class="models-page">
+    <main>
+      <header>
+        <div>
+          <h1>本地模型</h1>
+          <p>模型保存在标准 DSH Home 的 <code>models/</code> 中。</p>
+        </div>
+        <button id="refresh" class="secondary">刷新</button>
+      </header>
+      <section id="models" class="model-list"></section>
+      <section class="service">
+        <h2>llama.cpp 服务</h2>
+        <p id="service-status">未启动</p>
+        <button id="stop-service" class="secondary" hidden>停止服务</button>
+      </section>
+    </main>
+    <script type="module" src="./models.js"></script>
+  </body>
+</html>

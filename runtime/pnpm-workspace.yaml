@@ -1,0 +1,8 @@
+# DSH 当前发行由 lockfile 精确固定；不要为每个 DSH 子包再生成重复的年龄例外清单。
+minimumReleaseAge: 0
+allowBuilds:
+  '@deepseek-ai/dsh-subprocess-local': true
+  '@google/genai': true
+  koffi: true
+  node-pty: true
+  protobufjs: true

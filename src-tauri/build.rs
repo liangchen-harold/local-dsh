@@ -1,0 +1,34 @@
+use std::{env, path::PathBuf};
+
+fn required_path(name: &str) -> PathBuf {
+    let value = env::var(name).unwrap_or_else(|_| {
+        panic!("{name} is required; use `make dev`, `make build`, or `make check`")
+    });
+    let path = PathBuf::from(value);
+    path.canonicalize()
+        .unwrap_or_else(|error| panic!("cannot resolve {name} at {}: {error}", path.display()))
+}
+
+fn main() {
+    let archive = required_path("DSH_RUNTIME_ARCHIVE_PATH");
+    let manifest = required_path("DSH_RUNTIME_MANIFEST_PATH");
+    let catalog = required_path("DSH_MODEL_CATALOG_PATH");
+
+    println!("cargo:rerun-if-changed={}", archive.display());
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    println!("cargo:rerun-if-changed={}", catalog.display());
+    println!(
+        "cargo:rustc-env=DSH_RUNTIME_ARCHIVE_PATH={}",
+        archive.display()
+    );
+    println!(
+        "cargo:rustc-env=DSH_RUNTIME_MANIFEST_PATH={}",
+        manifest.display()
+    );
+    println!(
+        "cargo:rustc-env=DSH_MODEL_CATALOG_PATH={}",
+        catalog.display()
+    );
+
+    tauri_build::build()
+}

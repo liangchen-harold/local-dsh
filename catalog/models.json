@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "qwen3.5-2b-q4-k-m",
+      "label": "Qwen3.5 2B",
+      "description": "占用最小、启动最快，适合内存较小的电脑。",
+      "alias": "qwen3.5-2b",
+      "files": [
+        {
+          "role": "model",
+          "fileName": "model.gguf",
+          "sourceFileName": "Qwen3.5-2B-Q4_K_M.gguf",
+          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-2B-GGUF/resolve/master/Qwen3.5-2B-Q4_K_M.gguf",
+          "size": 1280835840,
+          "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+        },
+        {
+          "role": "mmproj",
+          "fileName": "mmproj.gguf",
+          "sourceFileName": "mmproj-F16.gguf",
+          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-2B-GGUF/resolve/master/mmproj-F16.gguf",
+          "size": 668227264,
+          "sha256": "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7"
+        }
+      ]
+    },
+    {
+      "id": "qwen3.5-4b-q4-k-m",
+      "label": "Qwen3.5 4B",
+      "description": "速度与理解能力平衡，推荐大多数用户使用。",
+      "alias": "qwen3.5-4b",
+      "files": [
+        {
+          "role": "model",
+          "fileName": "model.gguf",
+          "sourceFileName": "Qwen3.5-4B-Q4_K_M.gguf",
+          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-4B-GGUF/resolve/master/Qwen3.5-4B-Q4_K_M.gguf",
+          "size": 2740937888,
+          "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+        },
+        {
+          "role": "mmproj",
+          "fileName": "mmproj.gguf",
+          "sourceFileName": "mmproj-F16.gguf",
+          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-4B-GGUF/resolve/master/mmproj-F16.gguf",
+          "size": 672423616,
+          "sha256": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864"
+        }
+      ]
+    },
+    {
+      "id": "qwen3.5-9b-q4-k-m",
+      "label": "Qwen3.5 9B",
+      "description": "理解能力更强，需要更多内存和更长的加载时间。",
+      "alias": "qwen3.5-9b",
+      "files": [
+        {
+          "role": "model",
+          "fileName": "model.gguf",
+          "sourceFileName": "Qwen3.5-9B-Q4_K_M.gguf",
+          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-9B-GGUF/resolve/master/Qwen3.5-9B-Q4_K_M.gguf",
+          "size": 5680522464,
+          "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+        },
+        {
+          "role": "mmproj",
+          "fileName": "mmproj.gguf",
+          "sourceFileName": "mmproj-F16.gguf",
+          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-9B-GGUF/resolve/master/mmproj-F16.gguf",
+          "size": 918166080,
+          "sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f"
+        }
+      ]
+    }
+  ]
+}
