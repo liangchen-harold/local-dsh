@@ -18,8 +18,9 @@ PAYLOAD_MANIFEST := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/payload/manifest.jso
 RUNTIME_CHECK_STAMP := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/payload/.checked.json
 RUNTIME_ARCHIVE := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/local-dsh-runtime-$(TARGET_PLATFORM).tar.gz
 RUNTIME_OUTER_MANIFEST := $(RUNTIME_ARCHIVE).manifest.json
+PLUGIN_STAMP := $(BUILD_DIR)/stamps/$(TARGET_PLATFORM)/plugin.json
 
-.PHONY: help tools lock dep llama-stage runtime-stage runtime-check runtime-pack runtime dev build dmg check clean clean-runtime clean-tools
+.PHONY: help tools lock dep plugin llama-stage runtime-stage runtime-check runtime-pack runtime dev build dmg check clean clean-runtime clean-tools
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -36,8 +37,13 @@ lock: tools ## 更新根目录和 runtime 的 pnpm lockfile
 
 dep: $(DEP_STAMP) ## 使用仓库私有 Node/pnpm 安装桌面构建依赖
 
-$(DEP_STAMP): $(TOOLS_STAMP) package.json pnpm-lock.yaml scripts/run.mjs
+$(DEP_STAMP): $(TOOLS_STAMP) package.json pnpm-workspace.yaml packages/dsh-local-model/package.json pnpm-lock.yaml scripts/run.mjs
 	@$(RUN) dep
+
+plugin: $(PLUGIN_STAMP) ## 构建 DSH Host + React Client 插件
+
+$(PLUGIN_STAMP): $(DEP_STAMP) packages/dsh-local-model/package.json packages/dsh-local-model/cordis.patch.yml packages/dsh-local-model/tsconfig.json $(shell find packages/dsh-local-model/src packages/dsh-local-model/scripts -type f)
+	@$(RUN) plugin-build
 
 llama-stage: $(LLAMA_STAMP) ## 下载、校验并 staging 当前平台 llama.cpp
 
@@ -46,7 +52,7 @@ $(LLAMA_STAMP): $(TOOLS_STAMP) runtime/llama-checksums.json scripts/run.mjs
 
 runtime-stage: $(PAYLOAD_MANIFEST) ## 安装 DSH 并组装可搬运 runtime payload
 
-$(PAYLOAD_MANIFEST): $(DEP_STAMP) $(LLAMA_STAMP) runtime/package.json runtime/pnpm-lock.yaml runtime/pnpm-workspace.yaml runtime/node-checksums.json scripts/run.mjs
+$(PAYLOAD_MANIFEST): $(DEP_STAMP) $(PLUGIN_STAMP) $(LLAMA_STAMP) runtime/package.json runtime/pnpm-lock.yaml runtime/pnpm-workspace.yaml runtime/node-checksums.json scripts/run.mjs
 	@$(RUN) runtime-stage
 
 runtime-check: $(RUNTIME_CHECK_STAMP) ## 对 payload 做入口、版本、链接和动态库检查

@@ -40,6 +40,7 @@ const payloadDir = join(runtimeBuildDir, 'payload');
 const llamaStageDir = join(buildDir, 'llama', target);
 const archivePath = join(runtimeBuildDir, `local-dsh-runtime-${target}.tar.gz`);
 const outerManifestPath = `${archivePath}.manifest.json`;
+const pluginDir = join(repo, 'packages', 'dsh-local-model');
 
 function hostTarget() {
   const platform = process.platform;
@@ -124,6 +125,15 @@ async function installDeps({ frozen = true } = {}) {
   await writeFile(stamp, `${JSON.stringify({ target, installedAt: new Date().toISOString() }, null, 2)}\n`);
 }
 
+async function buildPlugin({ check = false } = {}) {
+  await run(nodeBin, [pnpmCli, '--filter', '@local-dsh/dsh-local-model', check ? 'check' : 'build'], { cwd: repo });
+  if (!check) {
+    const stamp = join(buildDir, 'stamps', target, 'plugin.json');
+    await mkdir(dirname(stamp), { recursive: true });
+    await writeFile(stamp, `${JSON.stringify({ target, builtAt: new Date().toISOString() }, null, 2)}\n`);
+  }
+}
+
 async function lock() {
   await run(nodeBin, [pnpmCli, 'install', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', join(buildDir, 'pnpm-store')], { cwd: repo });
   await run(nodeBin, [pnpmCli, 'install', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', join(buildDir, 'pnpm-store')], { cwd: join(repo, 'runtime') });
@@ -202,6 +212,11 @@ async function stageRuntime() {
   );
   await cp(join(toolsDir, 'pnpm', 'node_modules', 'pnpm'), join(partial, 'lib', 'node_modules', 'pnpm'), { recursive: true, dereference: false, preserveTimestamps: true, force: true, verbatimSymlinks: true });
   await cp(llamaStageDir, join(partial, 'tools', 'llama'), { recursive: true, dereference: false, preserveTimestamps: true, verbatimSymlinks: true });
+  const pluginDestination = join(partial, 'lib', 'node_modules', '@local-dsh', 'dsh-local-model');
+  await mkdir(pluginDestination, { recursive: true });
+  await cp(join(pluginDir, 'package.json'), join(pluginDestination, 'package.json'));
+  await cp(join(pluginDir, 'cordis.patch.yml'), join(pluginDestination, 'cordis.patch.yml'));
+  await cp(join(pluginDir, 'lib'), join(pluginDestination, 'lib'), { recursive: true });
   const nodeLicense = join(toolsDir, 'node', 'LICENSE');
   if (await exists(nodeLicense)) await cp(nodeLicense, join(partial, 'licenses', 'NODE-LICENSE'));
 
@@ -217,6 +232,7 @@ async function stageRuntime() {
     await chmod(join(partial, 'bin', 'dsh'), 0o755);
     await chmod(join(partial, 'bin', 'pnpm'), 0o755);
   }
+  const pluginFiles = await filesUnder(pluginDir, (path) => !path.includes(`${sep}node_modules${sep}`));
   const inputFiles = [
     join(repo, 'runtime', 'package.json'),
     join(repo, 'runtime', 'pnpm-lock.yaml'),
@@ -224,6 +240,7 @@ async function stageRuntime() {
     join(repo, 'runtime', 'node-checksums.json'),
     join(repo, 'runtime', 'llama-checksums.json'),
     join(repo, 'scripts', 'run.mjs'),
+    ...pluginFiles,
   ];
   const runtimeId = `${target}-${await hashInputs(inputFiles)}`;
   const packageManifest = await json(join(repo, 'runtime', 'package.json'));
@@ -237,12 +254,14 @@ async function stageRuntime() {
       pnpm: packageManifest.packageManager.replace(/^pnpm@/, ''),
       dsh: packageManifest.dependencies['@deepseek-ai/dsh'],
       llamaCpp: llamaManifest.version,
+      localDshPlugin: (await json(join(pluginDir, 'package.json'))).version,
     },
     entries: {
       node: target.startsWith('win32-') ? 'bin/node.exe' : 'bin/node',
       dsh: dshEntry,
       pnpm: pnpmEntry,
       llamaServer: llamaEntry,
+      localDshPlugin: 'lib/node_modules/@local-dsh/dsh-local-model',
     },
   };
   await writeFile(join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -258,6 +277,14 @@ async function walk(root, visit) {
     await visit(path, entry);
     if (entry.isDirectory()) await walk(path, visit);
   }
+}
+
+async function filesUnder(root, include = () => true) {
+  const files = [];
+  await walk(root, async (path, entry) => {
+    if (entry.isFile() && include(path)) files.push(path);
+  });
+  return files.sort();
 }
 
 async function rewriteInternalSymlinks(root, sourceRoot, destinationRoot) {
@@ -305,6 +332,35 @@ async function checkRuntime() {
   const dshHelp = await run(node, [dsh, '--help'], { capture: true });
   if (!/DeepSeek|dsh/i.test(`${dshHelp.stdout}\n${dshHelp.stderr}`)) throw new Error('DSH help smoke test returned unexpected output');
   const llamaVersion = await run(llama, ['--version'], { capture: true });
+  const pluginManifest = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'dsh-local-model', 'package.json');
+  const pluginClient = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'dsh-local-model', 'lib', 'client.js');
+  if (!(await exists(pluginManifest)) || !(await exists(pluginClient))) throw new Error('Local DSH plugin is missing from the runtime');
+  const profileHome = await mkdtemp(join(runtimeBuildDir, '.profile-check-'));
+  const profileDir = join(profileHome, 'profiles', 'local-dsh');
+  await mkdir(profileDir, { recursive: true });
+  await writeFile(join(profileDir, 'package.json'), `${JSON.stringify({
+    name: 'dsh-profile-local-dsh',
+    private: true,
+    dependencies: { '@local-dsh/dsh-local-model': manifest.versions.localDshPlugin },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@local-dsh/dsh-local-model'] } },
+  }, null, 2)}\n`);
+  await writeFile(join(profileDir, 'cordis.patch.yml'), '[]\n');
+  await writeFile(join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n');
+  const profilePlugin = join(profileDir, 'node_modules', '@local-dsh', 'dsh-local-model');
+  await mkdir(dirname(profilePlugin), { recursive: true });
+  await cp(join(payloadDir, manifest.entries.localDshPlugin), profilePlugin, { recursive: true });
+  const launchWorkspace = join(profileHome, 'launch-workspace');
+  await mkdir(launchWorkspace);
+  try {
+    const dump = await run(node, [dsh, '--profile', 'local-dsh', '--dump-config'], {
+      cwd: launchWorkspace,
+      capture: true,
+      env: { DSH_HOME: profileHome, PATH: [join(payloadDir, 'bin'), process.env.PATH ?? ''].join(delimiter) },
+    });
+    if (!dump.stdout.includes('local-dsh-models')) throw new Error('desktop profile dump did not mount the Local DSH plugin');
+  } finally {
+    await rm(profileHome, { recursive: true, force: true });
+  }
   const checkMarker = join(payloadDir, '.checked.json');
   if (!(await exists(checkMarker))) {
     await writeFile(checkMarker, `${JSON.stringify({ runtimeId: manifest.runtimeId, checkedAt: new Date().toISOString() }, null, 2)}\n`);
@@ -348,6 +404,7 @@ async function tauri() {
 }
 
 async function check() {
+  await buildPlugin({ check: true });
   await checkRuntime();
   await run('cargo', ['check', '--manifest-path', join(repo, 'src-tauri', 'Cargo.toml')], { env: embeddedEnv() });
 }
@@ -367,6 +424,7 @@ async function clean(kind) {
 const commands = {
   lock,
   dep: () => installDeps(),
+  'plugin-build': () => buildPlugin(),
   'llama-stage': stageLlama,
   'runtime-stage': stageRuntime,
   'runtime-check': checkRuntime,

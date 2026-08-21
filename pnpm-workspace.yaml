@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+
+# DSH rc packages are pinned by the lockfile; do not maintain a second version list here.
+minimumReleaseAge: 0
+allowBuilds:
+  esbuild: true

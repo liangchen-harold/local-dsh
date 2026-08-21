@@ -35,10 +35,10 @@ struct Catalog {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelDefinition {
-    id: String,
-    label: String,
-    description: String,
-    alias: String,
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub alias: String,
     files: Vec<ModelFile>,
 }
 
@@ -61,11 +61,13 @@ pub struct ModelStatus {
     installed: bool,
     downloading: bool,
     total_size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<DownloadProgress>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct DownloadProgress {
+pub struct DownloadProgress {
     model_id: String,
     state: String,
     file_role: Option<String>,
@@ -97,6 +99,8 @@ struct InstalledFile {
 pub struct LlamaStatus {
     pub state: String,
     pub model_id: Option<String>,
+    pub model_alias: Option<String>,
+    pub model_label: Option<String>,
     pub endpoint: Option<String>,
     pub message: Option<String>,
 }
@@ -106,17 +110,23 @@ impl LlamaStatus {
         Self {
             state: "stopped".into(),
             model_id: None,
+            model_alias: None,
+            model_label: None,
             endpoint: None,
             message: None,
         }
     }
 }
 
-#[tauri::command]
-pub fn model_catalog(state: tauri::State<'_, HostState>) -> Result<Vec<ModelStatus>, String> {
-    let catalog = catalog().map_err(|error| error.to_string())?;
-    let home = dsh_home().map_err(|error| error.to_string())?;
+pub fn model_catalog(app: &AppHandle) -> AppResult<Vec<ModelStatus>> {
+    let catalog = catalog()?;
+    let home = dsh_home()?;
+    let state = app.state::<HostState>();
     let downloading = state.downloads.lock().expect("download state poisoned");
+    let progress = state
+        .download_progress
+        .lock()
+        .expect("download progress state poisoned");
     Ok(catalog
         .models
         .into_iter()
@@ -124,28 +134,41 @@ pub fn model_catalog(state: tauri::State<'_, HostState>) -> Result<Vec<ModelStat
             let installed = installation_valid(&home, &model);
             let is_downloading = downloading.contains_key(&model.id);
             let total_size = model.files.iter().map(|file| file.size).sum();
+            let current_progress = progress.get(&model.id).cloned();
             ModelStatus {
                 model,
                 installed,
                 downloading: is_downloading,
                 total_size,
+                progress: current_progress,
             }
         })
         .collect())
 }
 
-#[tauri::command]
-pub fn start_model_download(app: AppHandle, model_id: String) -> Result<(), String> {
-    let model = find_model(&model_id).map_err(|error| error.to_string())?;
+pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> {
+    let model = find_model(&model_id)?;
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let state = app.state::<HostState>();
         let mut downloads = state.downloads.lock().expect("download state poisoned");
         if downloads.contains_key(&model_id) {
-            return Err(format!("模型 {model_id} 已在下载"));
+            return Err(AppError::Message(format!("模型 {model_id} 已在下载")));
         }
         downloads.insert(model_id.clone(), cancel.clone());
     }
+    publish_download_progress(
+        app,
+        DownloadProgress {
+            model_id: model_id.clone(),
+            state: "queued".into(),
+            file_role: None,
+            received_bytes: 0,
+            total_bytes: model.files.iter().map(|file| file.size).sum(),
+            message: None,
+        },
+    );
+    let app = app.clone();
     thread::spawn(move || {
         let result = download_model(&app, &model, &cancel);
         app.state::<HostState>()
@@ -176,49 +199,37 @@ pub fn start_model_download(app: AppHandle, model_id: String) -> Result<(), Stri
                 message: Some(error.to_string()),
             },
         };
-        let _ = app.emit("model-download-progress", progress);
+        publish_download_progress(&app, progress);
     });
     Ok(())
 }
 
-#[tauri::command]
-pub fn cancel_model_download(state: tauri::State<'_, HostState>, model_id: String) {
+pub fn cancel_model_download(app: &AppHandle, model_id: &str) {
+    let state = app.state::<HostState>();
     if let Some(cancel) = state
         .downloads
         .lock()
         .expect("download state poisoned")
-        .get(&model_id)
+        .get(model_id)
     {
         cancel.store(true, Ordering::Relaxed);
     }
 }
 
-#[tauri::command]
-pub fn llama_status(state: tauri::State<'_, HostState>) -> LlamaStatus {
-    state
+pub fn llama_status(app: &AppHandle) -> LlamaStatus {
+    app.state::<HostState>()
         .llama_status
         .lock()
         .expect("llama status poisoned")
         .clone()
 }
 
-#[tauri::command]
-pub async fn start_llama(
-    app: AppHandle,
-    model_id: String,
-    port: Option<u16>,
-) -> Result<LlamaStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        start_llama_inner(&app, &model_id, port.unwrap_or(0))
-    })
-    .await
-    .map_err(|error| format!("llama-server task failed: {error}"))?
-    .map_err(|error| error.to_string())
+pub fn start_llama(app: &AppHandle, model_id: &str) -> AppResult<LlamaStatus> {
+    start_llama_inner(app, model_id, 0)
 }
 
-#[tauri::command]
-pub fn stop_llama(app: AppHandle) -> LlamaStatus {
-    stop_llama_inner(&app);
+pub fn stop_llama(app: &AppHandle) -> LlamaStatus {
+    stop_llama_inner(app);
     let status = LlamaStatus::stopped();
     *app.state::<HostState>()
         .llama_status
@@ -226,6 +237,15 @@ pub fn stop_llama(app: AppHandle) -> LlamaStatus {
         .expect("llama status poisoned") = status.clone();
     let _ = app.emit("llama-status", &status);
     status
+}
+
+fn publish_download_progress(app: &AppHandle, progress: DownloadProgress) {
+    app.state::<HostState>()
+        .download_progress
+        .lock()
+        .expect("download progress state poisoned")
+        .insert(progress.model_id.clone(), progress.clone());
+    let _ = app.emit("model-download-progress", &progress);
 }
 
 fn catalog() -> AppResult<Catalog> {
@@ -247,7 +267,7 @@ fn find_model(id: &str) -> AppResult<ModelDefinition> {
         .ok_or_else(|| AppError::Message(format!("unknown model: {id}")))
 }
 
-fn dsh_home() -> AppResult<PathBuf> {
+pub(crate) fn dsh_home() -> AppResult<PathBuf> {
     if let Some(value) = std::env::var_os("DSH_HOME").filter(|value| !value.is_empty()) {
         return Ok(PathBuf::from(value));
     }
@@ -423,8 +443,8 @@ fn download_file(
             .write_all(&buffer[..count])
             .map_err(|error| AppError::io("write partial model file", part, error))?;
         received += count as u64;
-        let _ = app.emit(
-            "model-download-progress",
+        publish_download_progress(
+            app,
             DownloadProgress {
                 model_id: model.id.clone(),
                 state: "running".into(),
@@ -551,6 +571,8 @@ fn start_llama_inner(
     let starting = LlamaStatus {
         state: "starting".into(),
         model_id: Some(model.id.clone()),
+        model_alias: Some(model.alias.clone()),
+        model_label: Some(model.label.clone()),
         endpoint: None,
         message: None,
     };
@@ -593,7 +615,9 @@ fn start_llama_inner(
         if vision_ready {
             let ready = LlamaStatus {
                 state: "ready".into(),
-                model_id: Some(model.id),
+                model_id: Some(model.id.clone()),
+                model_alias: Some(model.alias.clone()),
+                model_label: Some(model.label.clone()),
                 endpoint: Some(endpoint),
                 message: None,
             };
@@ -607,6 +631,8 @@ fn start_llama_inner(
     let failed = LlamaStatus {
         state: "failed".into(),
         model_id: Some(model.id),
+        model_alias: Some(model.alias),
+        model_label: Some(model.label),
         endpoint: None,
         message: Some(format!(
             "llama-server 未能在 60 秒内启动；日志：{}",

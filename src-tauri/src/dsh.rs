@@ -10,10 +10,13 @@ use std::{
 };
 
 use serde::Serialize;
+use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::{
+    control::ControlBridge,
     error::{AppError, AppResult},
+    models::DownloadProgress,
     runtime::{InstalledRuntime, safe_join},
 };
 
@@ -40,7 +43,9 @@ pub struct HostState {
     pub dsh_child: Mutex<Option<Child>>,
     pub llama_child: Mutex<Option<Child>>,
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    pub download_progress: Mutex<HashMap<String, DownloadProgress>>,
     pub llama_status: Mutex<crate::models::LlamaStatus>,
+    pub control_bridge: Mutex<Option<ControlBridge>>,
 }
 
 impl Default for HostState {
@@ -51,7 +56,9 @@ impl Default for HostState {
             dsh_child: Mutex::new(None),
             llama_child: Mutex::new(None),
             downloads: Mutex::new(HashMap::new()),
+            download_progress: Mutex::new(HashMap::new()),
             llama_status: Mutex::new(crate::models::LlamaStatus::stopped()),
+            control_bridge: Mutex::new(None),
         }
     }
 }
@@ -72,6 +79,8 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         .app_local_data_dir()
         .map_err(|error| AppError::Message(format!("resolve app local data directory: {error}")))?;
     let runtime = crate::runtime::install(&app_data)?;
+    let bridge = crate::control::ensure_started(app)?;
+    ensure_desktop_profile(&runtime)?;
     set_status(app, DshStatus::new("starting", None));
 
     let port = reserve_port()?;
@@ -97,7 +106,8 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
     let runtime_path = prepend_path(runtime.root.join("bin"))?;
     command
         .arg(&dsh)
-        .arg("web")
+        .arg("--profile")
+        .arg("local-dsh")
         .arg("--host")
         .arg("127.0.0.1")
         .arg("--port")
@@ -110,6 +120,8 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
     command.env("PATH", runtime_path);
+    command.env("LOCAL_DSH_CONTROL_URL", &bridge.url);
+    command.env("LOCAL_DSH_CONTROL_TOKEN", &bridge.token);
     hide_console(&mut command);
     let child = command
         .spawn()
@@ -128,6 +140,185 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
     };
     set_status(app, ready);
     navigate(app.get_webview_window("main"), &url)?;
+    Ok(())
+}
+
+fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
+    const REQUIRED_BUNDLES: [&str; 3] = [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "@local-dsh/dsh-local-model",
+    ];
+
+    let directory = crate::models::dsh_home()?
+        .join("profiles")
+        .join("local-dsh");
+    fs::create_dir_all(&directory)
+        .map_err(|error| AppError::io("create Local DSH profile", &directory, error))?;
+    let package_path = directory.join("package.json");
+    let mut package = if package_path.is_file() {
+        let data = fs::read(&package_path)
+            .map_err(|error| AppError::io("read Local DSH profile", &package_path, error))?;
+        serde_json::from_slice::<Value>(&data)?
+    } else {
+        json!({
+            "name": "dsh-profile-local-dsh",
+            "private": true,
+            "dependencies": {},
+            "dsh": { "profile": { "bundles": [] } },
+        })
+    };
+    let root = package.as_object_mut().ok_or_else(|| {
+        AppError::Message("Local DSH profile package.json must be an object".into())
+    })?;
+    root.entry("name")
+        .or_insert_with(|| Value::String("dsh-profile-local-dsh".into()));
+    root.entry("private").or_insert(Value::Bool(true));
+    let dependencies = root
+        .entry("dependencies")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| {
+            AppError::Message("Local DSH profile dependencies must be an object".into())
+        })?;
+    dependencies.insert(
+        "@local-dsh/dsh-local-model".to_owned(),
+        Value::String(runtime.manifest.versions.local_dsh_plugin.clone()),
+    );
+    root.insert(
+        "localDsh".to_owned(),
+        json!({ "managed": true, "schemaVersion": 1 }),
+    );
+    let dsh = root
+        .entry("dsh")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| AppError::Message("Local DSH profile dsh field must be an object".into()))?;
+    let profile = dsh
+        .entry("profile")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| AppError::Message("Local DSH profile manifest must be an object".into()))?;
+    let existing = profile
+        .get("bundles")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut bundles: Vec<Value> = REQUIRED_BUNDLES
+        .iter()
+        .map(|name| Value::String((*name).into()))
+        .collect();
+    for bundle in existing {
+        if bundle
+            .as_str()
+            .is_some_and(|name| !REQUIRED_BUNDLES.contains(&name))
+        {
+            bundles.push(bundle);
+        }
+    }
+    profile.insert("bundles".to_owned(), Value::Array(bundles));
+    write_json_atomically(&package_path, &package)?;
+
+    let patch = directory.join("cordis.patch.yml");
+    if !patch.exists() {
+        fs::write(&patch, "[]\n")
+            .map_err(|error| AppError::io("create Local DSH profile patch", &patch, error))?;
+    }
+    let workspace = directory.join("pnpm-workspace.yaml");
+    if !workspace.exists() {
+        fs::write(
+            &workspace,
+            "packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n",
+        )
+        .map_err(|error| AppError::io("create Local DSH profile workspace", &workspace, error))?;
+    }
+    install_profile_plugin(&directory, runtime)?;
+    Ok(())
+}
+
+fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResult<()> {
+    let source = safe_join(&runtime.root, &runtime.manifest.entries.local_dsh_plugin)?;
+    let scope = profile.join("node_modules").join("@local-dsh");
+    let destination = scope.join("dsh-local-model");
+    let marker = destination.join(".local-dsh-runtime");
+    if marker.is_file()
+        && fs::read_to_string(&marker)
+            .is_ok_and(|value| value.trim() == runtime.manifest.runtime_id)
+        && destination.join("package.json").is_file()
+        && destination.join("lib/index.js").is_file()
+        && destination.join("lib/client.js").is_file()
+    {
+        return Ok(());
+    }
+
+    fs::create_dir_all(&scope)
+        .map_err(|error| AppError::io("create Local DSH plugin scope", &scope, error))?;
+    let partial = scope.join(format!(".dsh-local-model.part-{}", std::process::id()));
+    if partial.exists() {
+        fs::remove_dir_all(&partial)
+            .map_err(|error| AppError::io("remove partial Local DSH plugin", &partial, error))?;
+    }
+    copy_directory(&source, &partial)?;
+    fs::write(
+        partial.join(".local-dsh-runtime"),
+        &runtime.manifest.runtime_id,
+    )
+    .map_err(|error| AppError::io("write Local DSH plugin marker", &partial, error))?;
+    if destination.exists() {
+        fs::remove_dir_all(&destination).map_err(|error| {
+            AppError::io("replace Local DSH profile plugin", &destination, error)
+        })?;
+    }
+    fs::rename(&partial, &destination)
+        .map_err(|error| AppError::io("install Local DSH profile plugin", &destination, error))?;
+    Ok(())
+}
+
+fn copy_directory(source: &Path, destination: &Path) -> AppResult<()> {
+    fs::create_dir_all(destination)
+        .map_err(|error| AppError::io("create Local DSH plugin directory", destination, error))?;
+    let entries = fs::read_dir(source)
+        .map_err(|error| AppError::io("read embedded Local DSH plugin", source, error))?;
+    for entry in entries {
+        let entry = entry
+            .map_err(|error| AppError::io("read embedded Local DSH plugin entry", source, error))?;
+        let source_path = entry.path();
+        let destination_path = destination.join(entry.file_name());
+        let file_type = entry.file_type().map_err(|error| {
+            AppError::io("inspect embedded Local DSH plugin", &source_path, error)
+        })?;
+        if file_type.is_dir() {
+            copy_directory(&source_path, &destination_path)?;
+        } else if file_type.is_file() {
+            fs::copy(&source_path, &destination_path).map_err(|error| {
+                AppError::io("copy embedded Local DSH plugin", &destination_path, error)
+            })?;
+        } else {
+            return Err(AppError::Message(format!(
+                "unsupported file in embedded Local DSH plugin: {}",
+                source_path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn write_json_atomically(path: &Path, value: &Value) -> AppResult<()> {
+    let temporary = path.with_extension("json.part");
+    let mut data = serde_json::to_vec_pretty(value)?;
+    data.push(b'\n');
+    if fs::read(path).is_ok_and(|current| current == data) {
+        return Ok(());
+    }
+    fs::write(&temporary, data)
+        .map_err(|error| AppError::io("write Local DSH profile", &temporary, error))?;
+    #[cfg(windows)]
+    if path.exists() {
+        fs::remove_file(path)
+            .map_err(|error| AppError::io("replace Local DSH profile", path, error))?;
+    }
+    fs::rename(&temporary, path)
+        .map_err(|error| AppError::io("install Local DSH profile", path, error))?;
     Ok(())
 }
 
@@ -215,6 +406,14 @@ pub fn stop_all(app: &AppHandle) {
     {
         let _ = child.kill();
         let _ = child.wait();
+    }
+    if let Some(bridge) = state
+        .control_bridge
+        .lock()
+        .expect("control bridge state poisoned")
+        .take()
+    {
+        bridge.stop();
     }
 }
 

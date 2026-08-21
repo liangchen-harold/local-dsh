@@ -41,6 +41,7 @@ pub struct RuntimeVersions {
     pub pnpm: String,
     pub dsh: String,
     pub llama_cpp: String,
+    pub local_dsh_plugin: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -50,6 +51,7 @@ pub struct RuntimeEntries {
     pub dsh: String,
     pub pnpm: String,
     pub llama_server: String,
+    pub local_dsh_plugin: String,
 }
 
 #[derive(Clone, Debug)]
@@ -197,6 +199,17 @@ fn validate_manifest(
                 "runtime entry is missing: {entry}"
             )));
         }
+    }
+    let plugin = safe_join(root, &manifest.entries.local_dsh_plugin)?;
+    if !plugin.is_dir()
+        || !plugin.join("package.json").is_file()
+        || !plugin.join("lib/index.js").is_file()
+        || !plugin.join("lib/client.js").is_file()
+    {
+        return Err(AppError::Message(format!(
+            "runtime plugin is missing: {}",
+            manifest.entries.local_dsh_plugin
+        )));
     }
     Ok(())
 }

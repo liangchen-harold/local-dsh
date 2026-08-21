@@ -1,7 +1,7 @@
 # DeepSeek DSH 桌面客户端运行时与打包设计
 
-> 状态：方案草案
-> 更新时间：2026-08-21
+> 状态：当前实现约定
+> 更新时间：2026-08-22
 > 适用范围：Tauri 2 桌面客户端，内置 DeepSeek Harness（`@deepseek-ai/dsh`）、Node.js、pnpm 和 llama.cpp
 
 ## 1. 文档目的
@@ -13,7 +13,7 @@ llama.cpp 服务方案，并明确 Makefile、构建脚本、Tauri Host 和 DSH 
 第一阶段应能生成不依赖 NSIS/MSI 的单一可执行文件；macOS 和 Linux 使用各自的标准应用产物，
 但共用同一套内置运行时、校验、解压和进程管理逻辑。
 
-本文只确定基础设施设计，不包含界面、自动更新、旧运行时清理策略和 DSH 业务功能的具体实现。
+当前实现还包含本地模型 DSH 插件和设置界面；自动更新、旧运行时清理和发布签名仍不在第一版范围内。
 
 ## 2. 核心结论
 
@@ -116,7 +116,10 @@ ${DSH_HOME:-~/.dsh}/
 ```text
 local-dsh/
 ├─ docs/
-│  └─ runtime-packaging.md
+│  ├─ runtime-packaging.md
+│  └─ local-model-plugin.md
+├─ packages/
+│  └─ dsh-local-model/                    # DSH Host + React Client 双面插件
 ├─ runtime/
 │  ├─ package.json                        # 精确固定 DSH/pnpm 发行依赖
 │  ├─ pnpm-lock.yaml                      # 提交到 Git
@@ -217,6 +220,7 @@ runtime/
 ├─ lib/
 │  └─ node_modules/
 │     ├─ @deepseek-ai/dsh/
+│     ├─ @local-dsh/dsh-local-model/
 │     ├─ pnpm/
 │     └─ ...production dependency closure...
 ├─ tools/
@@ -243,7 +247,8 @@ runtime/
     "node": "bin/node.exe",
     "dsh": "lib/node_modules/@deepseek-ai/dsh/lib/bin.js",
     "pnpm": "lib/node_modules/pnpm/bin/pnpm.cjs",
-    "llamaServer": "tools/llama/llama-server.exe"
+    "llamaServer": "tools/llama/llama-server.exe",
+    "localDshPlugin": "lib/node_modules/@local-dsh/dsh-local-model"
   }
 }
 ```
@@ -266,8 +271,9 @@ Rust Host 从 manifest 取得相对入口，不在多个模块中重复硬编码
 第一版优先使用 `pnpm deploy` 或经过验证的 hoisted 安装生成可搬运依赖闭包，不直接复制根目录
 开发用 `node_modules`。
 
-pnpm 本身进入 payload 是为了支持 `dsh plugin --profile ...`。插件安装产生的包仍由 DSH/pnpm
-按标准 profile 和 store 规则写入用户目录，不修改内置 runtime；桌面端不另设私有 pnpm Home。
+pnpm 本身进入 payload 是为了保留 DSH 标准插件管理能力。随桌面端发布的受管插件先进入 runtime，
+启动时再复制到标准 profile 的 `node_modules`，让 Node ESM 按正常目录规则解析；复制内容很小，
+不会重复整棵 DSH 依赖。用户自行安装的插件仍由 DSH/pnpm 按标准 profile 和 store 规则管理。
 
 ## 8. Makefile 目标契约
 
@@ -308,9 +314,14 @@ Node/pnpm/DSH 必须来自 `runtime/package.json`，llama.cpp 必须来自已提
 
 ### 8.3 `make dep`
 
-依赖 `tools`，使用仓库私有 Node/pnpm 安装根目录 Tauri/前端依赖，并执行 `cargo fetch`。
+依赖 `tools`，使用仓库私有 Node/pnpm 安装 workspace 内的 Tauri CLI 和插件构建依赖。
 
-### 8.4 `make runtime-stage`
+### 8.4 `make plugin`
+
+对 `packages/dsh-local-model` 执行 TypeScript 检查，并生成 DSH Host ESM 与由 DSH 模块加载器接管的
+React Client bundle。生成物是 runtime staging 的显式输入。
+
+### 8.5 `make runtime-stage`
 
 依赖 `tools`，执行以下操作：
 
@@ -325,7 +336,7 @@ Node/pnpm/DSH 必须来自 `runtime/package.json`，llama.cpp 必须来自已提
 9. 检查 payload 不引用构建期 store 或仓库外路径；
 10. 原子替换最终 `payload/`。
 
-### 8.5 `make llama-stage`
+### 8.6 `make llama-stage`
 
 根据 `runtime/llama-checksums.json` 为当前 target 准备 llama.cpp：
 
@@ -338,7 +349,7 @@ Node/pnpm/DSH 必须来自 `runtime/package.json`，llama.cpp 必须来自已提
 `llama-server` 二进制和动态库不提交到 Git，也不从系统 `PATH` 复制。开发时可通过显式变量指向
 本机测试构建，但 release 必须使用经过固定版本和哈希校验的 staging 产物。
 
-### 8.6 `make runtime-check`
+### 8.7 `make runtime-check`
 
 只使用 payload 中的文件验证：
 
@@ -347,15 +358,14 @@ Node/pnpm/DSH 必须来自 `runtime/package.json`，llama.cpp 必须来自已提
 - DSH 版本等于 manifest；
 - `llama-server` 版本等于 manifest，所需动态库可以解析；
 - 不存在逃逸 payload 的符号链接；
-- 启动 `dsh web --host 127.0.0.1 --port 0 --no-open`；
-- 从 stdout 解析就绪 URL；
-- 对根页面和至少一个 Host API 执行健康检查；
-- 在限定时间内优雅终止进程并确认端口释放。
+- 在隔离工作目录和临时 `DSH_HOME` 中部署桌面 profile 插件；
+- 执行 `dsh --profile local-dsh --dump-config`；
+- 确认插件节点已经进入最终 Cordis 配置树。
 
 构建期 smoke test 必须设置临时 `DSH_HOME`，不得读取或修改开发者现有的 `~/.dsh`。这是测试
 隔离措施；正式应用启动时仍采用标准 DSH Home 解析规则。
 
-### 8.7 `make runtime-pack`
+### 8.8 `make runtime-pack`
 
 依赖 `runtime-check`，将 payload 生成确定性的 `tar.gz`：
 
@@ -366,27 +376,27 @@ Node/pnpm/DSH 必须来自 `runtime/package.json`，llama.cpp 必须来自已提
 - 不包含 macOS AppleDouble、扩展属性和临时文件；
 - 计算 archive SHA-256，并生成供 Rust 编译期读取的外层 manifest。
 
-### 8.8 `make runtime`
+### 8.9 `make runtime`
 
 聚合目标：
 
 ```text
-tools + llama-stage -> runtime-stage -> runtime-check -> runtime-pack
+tools + plugin + llama-stage -> runtime-stage -> runtime-check -> runtime-pack
 ```
 
 这是“把 Node、pnpm、DSH 和 llama.cpp 安装到仓库本地，并形成唯一打包源”的标准入口。
 
-### 8.9 `make check`
+### 8.10 `make check`
 
 执行前端类型检查、Rust `cargo check`、运行时版本一致性检查和构建脚本单元测试。普通代码检查
 不应在网络可用时自动升级或重新安装 runtime。
 
-### 8.10 `make dev`
+### 8.11 `make dev`
 
 开发模式默认仍使用经过 staging 的 runtime，以尽早发现生产目录结构问题。可通过显式开发环境
 变量临时指定外部 Node/DSH，但该覆盖只在 debug 构建生效，release 必须包含内置 runtime。
 
-### 8.11 `make build`
+### 8.12 `make build`
 
 推荐依赖关系：
 
@@ -488,9 +498,9 @@ Rust Host 从已验证 runtime manifest 解析入口，并以固定参数启动�
 ```text
 <runtime>/bin/node[.exe]
 <runtime>/lib/node_modules/@deepseek-ai/dsh/lib/bin.js
-web
+--profile local-dsh
 --host 127.0.0.1
---port 0
+--port <reserved-loopback-port>
 --trusted-host 127.0.0.1
 --no-open
 ```
@@ -511,7 +521,7 @@ pnpm Home。runtime 中的 shim 只保证 `node`、`dsh` 和 `pnpm` 可以从子
 Rust Host：
 
 - 同时捕获 stdout/stderr 并写入 `logs/dsh.log`；
-- 从 stdout 解析 `dsh web: http://127.0.0.1:<port>`；
+- 在启动前预留随机 loopback 端口，并将其作为明确参数传入；
 - 在超时内完成 HTTP 健康检查后才让 WebView 导航；
 - 启动失败时保留日志并向本地启动页提供重试和打开日志操作；
 - 应用退出时先请求优雅关闭，超时后终止整个进程树；
@@ -601,9 +611,9 @@ llama-server
 
 ### 12.5 与 DSH 的配置边界
 
-桌面端不另建一份“当前模型服务配置”。启用本机模型时，通过 DSH 当前提供的 Settings/Credentials
-API 或标准 profile patch 机制创建指向本机 llama.cpp OpenAI-compatible endpoint 的模型路由；
-外部模型和本机模型都继续由 DSH 标准配置读取和展示。
+桌面端不另建一份“当前模型服务配置”。启用本机模型时，`dsh-local-model` Host 插件通过 DSH
+Settings 服务写入 `llm-pi-ai.providers.local-llama`，并通过 `agentDefaultModel` 服务把它设为新会话
+默认模型。外部模型和本机模型继续由同一套 DSH 标准配置读取和展示。
 
 模型安装记录只回答“本机有哪些 GGUF 文件可用”，不替代 DSH 的 provider、model、preset 或凭据
 配置。退出桌面端后 llama.cpp 不继续常驻，但标准 DSH Home 中的配置、会话和模型文件保留。
@@ -723,18 +733,8 @@ DSH Web UI 是本地代理控制面，能够驱动文件访问和命令执行，
 - 任意含原生模块的第三方插件签名策略；
 - 完全便携、将用户数据保存在 EXE 同目录的模式。
 
-## 19. 第一阶段实施顺序
+## 19. 后续工作
 
-1. 创建最小 Tauri 2 启动页和 Rust Host；
-2. 实现 `make tools`，证明不依赖系统 Node/pnpm；
-3. 实现 `runtime-stage`、payload 契约和静态校验；
-4. 实现 `llama-stage`，把固定版本的 `llama-server` 和动态库纳入 payload；
-5. 实现 runtime smoke 与确定性归档；
-6. 参考现有 Core 嵌入方式，实现 `build.rs` 和 `include_bytes!`；
-7. 实现安全解压、版本标记、安装锁和崩溃恢复；
-8. 实现 DSH 子进程、随机端口就绪检测、日志和退出清理；
-9. 实现标准 DSH Home 解析、模型 catalog、续传下载和 llama.cpp 生命周期；
-10. 通过 DSH 标准设置体系接入本机 llama.cpp endpoint；
-11. 先完成当前开发平台的端到端构建；
-12. 在 Windows x64 原生 runner 上验证单 EXE；
-13. 最后接入签名、公证、CI 构建矩阵和干净虚拟机 smoke test。
+当前开发平台已经完成 runtime、Tauri 启动、标准 DSH profile、本地模型插件、下载器和 llama.cpp
+控制链路。发布前仍需在 Windows x64 原生 runner 验证便携单 EXE，在 macOS 完成签名/公证，
+并补齐 CI 构建矩阵、干净虚拟机 smoke、真实测试 GGUF 推理以及旧 runtime/模型清理界面。
