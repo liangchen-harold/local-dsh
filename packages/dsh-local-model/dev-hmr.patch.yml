@@ -1,0 +1,10 @@
+# Development-only overlay passed by `make dev`. It overrides dsh-web-app's
+# disabled Host HMR row and watches only this managed plugin's generated code.
+- id: hmr
+  disabled: false
+  config:
+    base: !!js process.env.LOCAL_DSH_PLUGIN_DEV_URL
+    root:
+      - lib
+    ignored: []
+    debounce: 100

@@ -393,8 +393,19 @@ tools + plugin + llama-stage -> runtime-stage -> runtime-check -> runtime-pack
 
 ### 8.11 `make dev`
 
-开发模式默认仍使用经过 staging 的 runtime，以尽早发现生产目录结构问题。可通过显式开发环境
-变量临时指定外部 Node/DSH，但该覆盖只在 debug 构建生效，release 必须包含内置 runtime。
+开发模式默认仍使用经过 staging 的 runtime，以尽早发现生产目录结构问题。启动完成后，根构建
+脚本持续监听本地模型插件的 `src/` 和 `scripts/`；标准 DSH profile 中该受管插件的 `lib/` 在 debug
+模式下临时链接到仓库生成目录。Host HMR 只观察这个位于 `node_modules` 之外的真实目录，浏览器
+bundle 则由 DSH 自带的 Client HMR 重载。因此日常修改插件不重新 staging/归档完整 runtime，也
+不重启 Tauri、DSH 或 llama.cpp。构建失败保留上一次成功的 bundle。
+
+开发链接写入 `.local-dsh-dev` 标记；未设置开发环境的应用下次启动会从内置 runtime 恢复普通目录。
+Windows 开发机需要具备创建目录符号链接的权限。这里不能退化为只复制 bundle：DSH Host HMR 会
+主动排除 `node_modules` 模块，复制只能触发 Client HMR，不能可靠重载 Host。
+
+该 watcher 和 HMR overlay 是项目级开发约定，实现在根 `Makefile` 与构建脚本中；`Makefile.local`
+只承担代理、镜像和目标平台等机器本地覆盖。release 不接受这条 debug overlay，仍必须包含内置
+runtime。
 
 ### 8.12 `make build`
 

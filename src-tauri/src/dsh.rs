@@ -104,10 +104,12 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
 
     let mut command = Command::new(&node);
     let runtime_path = prepend_path(runtime.root.join("bin"))?;
+    command.arg(&dsh).arg("--profile").arg("local-dsh");
+    #[cfg(debug_assertions)]
+    if let Some(patch) = std::env::var_os("LOCAL_DSH_DEV_PATCH_PATH") {
+        command.arg("--patch").arg(patch);
+    }
     command
-        .arg(&dsh)
-        .arg("--profile")
-        .arg("local-dsh")
         .arg("--host")
         .arg("127.0.0.1")
         .arg("--port")
@@ -242,13 +244,21 @@ fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResu
     let scope = profile.join("node_modules").join("@local-dsh");
     let destination = scope.join("dsh-local-model");
     let marker = destination.join(".local-dsh-runtime");
+    let development_marker = destination.join(".local-dsh-dev");
+    let development_source = development_plugin_source();
+    let lib_is_link = fs::symlink_metadata(destination.join("lib"))
+        .is_ok_and(|metadata| metadata.file_type().is_symlink());
     if marker.is_file()
         && fs::read_to_string(&marker)
             .is_ok_and(|value| value.trim() == runtime.manifest.runtime_id)
         && destination.join("package.json").is_file()
         && destination.join("lib/index.js").is_file()
         && destination.join("lib/client.js").is_file()
+        && (development_source.is_some() || (!development_marker.exists() && !lib_is_link))
     {
+        if let Some(source) = development_source.as_deref() {
+            install_development_plugin_lib(&destination, source)?;
+        }
         return Ok(());
     }
 
@@ -272,7 +282,85 @@ fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResu
     }
     fs::rename(&partial, &destination)
         .map_err(|error| AppError::io("install Local DSH profile plugin", &destination, error))?;
+    if let Some(source) = development_source.as_deref() {
+        install_development_plugin_lib(&destination, source)?;
+    }
     Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn development_plugin_source() -> Option<PathBuf> {
+    std::env::var_os("LOCAL_DSH_PLUGIN_DEV_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+#[cfg(not(debug_assertions))]
+fn development_plugin_source() -> Option<PathBuf> {
+    None
+}
+
+fn install_development_plugin_lib(destination: &Path, source: &Path) -> AppResult<()> {
+    let source = source.join("lib");
+    for filename in ["index.js", "client.js"] {
+        let entry = source.join(filename);
+        if !entry.is_file() {
+            return Err(AppError::Message(format!(
+                "development plugin bundle is missing: {}",
+                entry.display()
+            )));
+        }
+    }
+
+    let link = destination.join("lib");
+    let temporary = destination.join(format!(".lib.dev-{}", std::process::id()));
+    remove_directory_entry(&temporary).map_err(|error| {
+        AppError::io(
+            "remove partial Local DSH development link",
+            &temporary,
+            error,
+        )
+    })?;
+    create_development_directory_link(&source, &temporary).map_err(|error| {
+        AppError::io(
+            "create Local DSH development link (enable Windows Developer Mode if required)",
+            &temporary,
+            error,
+        )
+    })?;
+    remove_directory_entry(&link)
+        .map_err(|error| AppError::io("replace Local DSH plugin lib", &link, error))?;
+    fs::rename(&temporary, &link)
+        .map_err(|error| AppError::io("install Local DSH development link", &link, error))?;
+    fs::write(
+        destination.join(".local-dsh-dev"),
+        source.to_string_lossy().as_bytes(),
+    )
+    .map_err(|error| AppError::io("write Local DSH development marker", destination, error))?;
+    Ok(())
+}
+
+fn remove_directory_entry(path: &Path) -> std::io::Result<()> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if metadata.is_dir() || path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+#[cfg(unix)]
+fn create_development_directory_link(source: &Path, destination: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(source, destination)
+}
+
+#[cfg(windows)]
+fn create_development_directory_link(source: &Path, destination: &Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_dir(source, destination)
 }
 
 fn copy_directory(source: &Path, destination: &Path) -> AppResult<()> {

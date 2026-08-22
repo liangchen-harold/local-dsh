@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, watch as watchFileSystem } from 'node:fs';
 import {
   access,
   chmod,
@@ -21,7 +21,7 @@ import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,6 +41,7 @@ const llamaStageDir = join(buildDir, 'llama', target);
 const archivePath = join(runtimeBuildDir, `local-dsh-runtime-${target}.tar.gz`);
 const outerManifestPath = `${archivePath}.manifest.json`;
 const pluginDir = join(repo, 'packages', 'dsh-local-model');
+const pluginDevPatch = join(pluginDir, 'dev-hmr.patch.yml');
 
 function hostTarget() {
   const platform = process.platform;
@@ -132,6 +133,57 @@ async function buildPlugin({ check = false } = {}) {
     await mkdir(dirname(stamp), { recursive: true });
     await writeFile(stamp, `${JSON.stringify({ target, builtAt: new Date().toISOString() }, null, 2)}\n`);
   }
+}
+
+function watchPlugin() {
+  let closed = false;
+  let timer;
+  let running;
+  let dirty = false;
+  const watchers = [];
+
+  const rebuild = async () => {
+    if (running) {
+      dirty = true;
+      return running;
+    }
+    running = (async () => {
+      do {
+        dirty = false;
+        console.log('Plugin source changed; rebuilding Host and Client bundles...');
+        try {
+          await buildPlugin();
+          console.log('Plugin bundles rebuilt; DSH HMR will load them from the development link.');
+        } catch (error) {
+          console.error(`Plugin rebuild failed; watching for the next change.\n${error.stack ?? error}`);
+        }
+      } while (dirty && !closed);
+    })().finally(() => { running = undefined; });
+    return running;
+  };
+
+  const schedule = (_eventType, filename) => {
+    if (closed) return;
+    if (filename) console.log(`Plugin change detected: ${filename.toString()}`);
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => { void rebuild(); }, 150);
+  };
+
+  for (const directory of [join(pluginDir, 'src'), join(pluginDir, 'scripts')]) {
+    const watcher = watchFileSystem(directory, { recursive: true }, schedule);
+    watcher.on('error', (error) => console.error(`Plugin watcher error: ${error.stack ?? error}`));
+    watchers.push(watcher);
+  }
+
+  return {
+    async close() {
+      closed = true;
+      clearTimeout(timer);
+      for (const watcher of watchers) watcher.close();
+      await running;
+    },
+  };
 }
 
 async function lock() {
@@ -403,6 +455,24 @@ async function tauri() {
   await run(nodeBin, [pnpmCli, 'exec', 'tauri', subcommand, ...args], { cwd: repo, env: embeddedEnv() });
 }
 
+async function dev() {
+  const watcher = watchPlugin();
+  console.log('Watching the local-model plugin; successful builds will hot-reload the managed DSH profile.');
+  try {
+    await run(nodeBin, [pnpmCli, 'exec', 'tauri', 'dev', ...args], {
+      cwd: repo,
+      env: {
+        ...embeddedEnv(),
+        LOCAL_DSH_DEV_PATCH_PATH: pluginDevPatch,
+        LOCAL_DSH_PLUGIN_DEV_DIR: pluginDir,
+        LOCAL_DSH_PLUGIN_DEV_URL: pathToFileURL(pluginDir).href,
+      },
+    });
+  } finally {
+    await watcher.close();
+  }
+}
+
 async function check() {
   await buildPlugin({ check: true });
   await checkRuntime();
@@ -430,6 +500,7 @@ const commands = {
   'runtime-check': checkRuntime,
   'runtime-pack': packRuntime,
   check,
+  dev,
   tauri,
   'clean-runtime': () => clean('runtime'),
   'clean-tools': () => clean('tools'),

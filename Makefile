@@ -70,8 +70,8 @@ runtime: runtime-pack ## 生成当前平台可嵌入 Tauri 的完整 runtime
 check: runtime dep ## 执行前端、Rust 和 runtime smoke checks
 	@$(RUN) check
 
-dev: runtime dep ## 使用同一份 staged runtime 启动 Tauri 开发模式
-	@$(RUN) tauri dev
+dev: runtime dep ## 启动 Tauri，并热更新本地模型插件的 Host/Client bundle
+	@$(RUN) dev
 
 build: runtime dep ## 构建嵌入 runtime 的 portable 原生程序，不生成安装器
 	@$(RUN) tauri build --no-bundle

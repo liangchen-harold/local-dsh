@@ -72,8 +72,22 @@ GGUF 文件，不承担 provider 配置职责。
 make plugin          # TypeScript 检查并构建 Host/Client bundle
 make runtime-check   # 在隔离 DSH_HOME 中验证 profile 能解析插件
 make check           # 插件、runtime 和 Rust 的完整静态/smoke 检查
-make dev             # 使用与发行包相同的 staged runtime 启动
+make dev             # 使用 staged runtime 启动，并监听插件源码热更新 Host/Client
 ```
+
+`make dev` 启动后会监听插件的 `src/` 和 `scripts/`。debug 启动会让标准 `local-dsh` profile 中这个
+受管插件的 `lib/` 临时链接到仓库生成目录；每次构建成功，Host 由一个只观察该目录的 DSH HMR
+overlay 重载，Client 由 DSH 自带的 client HMR 重载。这样既保留裸包名及标准 Node 包解析，又让
+Host 的真实模块路径处于 `node_modules` 之外——DSH Host HMR 会主动排除 `node_modules`，简单复制
+文件并不能使 Host 热更新。这个循环不重新组装约 100 MiB 的 runtime，也不重启 Tauri 或 DSH；
+构建失败时保留上一次可工作的 bundle，并继续等待下一次修改。
+
+开发链接带有 `.local-dsh-dev` 标记。未设置开发环境的应用下次启动会从内置 runtime 恢复普通目录，
+所以开发状态不会进入发行行为。Windows 创建目录链接需要启用“开发人员模式”或以具备符号链接权限
+的账户运行。
+
+项目级开发流程属于根 `Makefile`。`Makefile.local` 只放代理、镜像、目标平台等未提交的机器本地
+差异，不再重复定义插件 stamp 或构建规则。发行构建不会传入上述 HMR overlay 或开发目录。
 
 真实启动验证还应请求 `/api/local-models/state` 并确认插件 client.js 返回 200。模型文件体积较大，
 普通代码检查不会自动触发模型下载。
