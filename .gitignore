@@ -1,6 +1,7 @@
 .build/
 dist/
 node_modules/
+packages/dsh-local-model/lib/
 src-tauri/target/
 Makefile.local
 *.log
