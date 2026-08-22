@@ -1,4 +1,5 @@
 import './styles.css';
+import { initShaderBackground } from './shader-background.js';
 
 const translations = {
   zh: {
@@ -6,7 +7,7 @@ const translations = {
     descriptionMeta: 'Local DSH 是基于 DeepSeek Harness 构建、支持端侧模型推理的开源桌面客户端。',
     disclaimerButtonLabel: '查看社区项目说明',
     disclaimerText: 'Local DSH 是由社区独立维护的开源项目，非 DeepSeek 官方产品，与 DeepSeek 无隶属或背书关系。',
-    description: '基于 DeepSeek Harness 构建的开源本地客户端。无需复杂配置，下载即运行。支持端侧模型推理，数据不出本地。',
+    description: '基于 DeepSeek Harness 构建的开源本地客户端。\u200B无需\u200B复杂配置，\u200B下载即运行。\u200B支持端侧模型推理，\u200B数据不出本地。',
     downloadMacos: '下载 macOS 版',
     benefitsLabel: 'Local DSH 优势',
     benefitLocal: '端侧模型加速',
@@ -68,6 +69,7 @@ const descriptionMeta = document.querySelector('meta[name="description"]');
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const disclaimer = document.querySelector('.disclaimer');
 const disclaimerTrigger = document.querySelector('#disclaimer-trigger');
+const shaderBackground = document.querySelector('#shader-background');
 
 let locale = localStorage.getItem('local-dsh-locale');
 if (!translations[locale]) {
@@ -199,8 +201,8 @@ if (window.matchMedia('(pointer: fine)').matches && !prefersReducedMotion.matche
   let backgroundFrame;
 
   const renderBackground = () => {
-    renderedX += (pointerX - renderedX) * 0.14;
-    renderedY += (pointerY - renderedY) * 0.14;
+    renderedX += (pointerX - renderedX) * 0.55;
+    renderedY += (pointerY - renderedY) * 0.55;
 
     const driftX = (renderedX / window.innerWidth - 0.5) * 34;
     const driftY = (renderedY / window.innerHeight - 0.5) * 24;
@@ -247,3 +249,4 @@ if (window.matchMedia('(pointer: fine)').matches && !prefersReducedMotion.matche
 }
 
 applyLocale(locale);
+initShaderBackground(shaderBackground, prefersReducedMotion);

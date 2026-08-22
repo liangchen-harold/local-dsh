@@ -9,10 +9,12 @@
     />
     <meta name="theme-color" content="#070a10" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <title>Local DSH — 把强大的 AI 留在本机</title>
+    <title>Local DSH - DeepSeek Harness本地客户端</title>
   </head>
   <body>
     <div class="page-shell">
+      <div class="galaxy-photo" aria-hidden="true"></div>
+      <canvas class="shader-background" id="shader-background" aria-hidden="true"></canvas>
       <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
       <div class="space-field" aria-hidden="true">
         <div class="stellar-haze"></div>
@@ -97,7 +99,7 @@
           </div>
 
           <p class="hero-description" data-i18n="description">
-            基于 DeepSeek Harness 构建的开源本地客户端。无需复杂配置，下载即运行。支持端侧模型推理，数据不出本地。
+            基于 DeepSeek Harness 构建的开源本地客户端。&#8203;无需&#8203;复杂配置，&#8203;下载即运行。&#8203;支持端侧模型推理，&#8203;数据不出本地。
           </p>
 
           <div class="download-group">
@@ -210,6 +212,7 @@
           </div>
         </section>
       </main>
+
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

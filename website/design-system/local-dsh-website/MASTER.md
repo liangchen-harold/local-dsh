@@ -32,7 +32,7 @@
 | Strong border | `rgba(167, 190, 255, 0.30)` |
 | Success/local state | `#75D5AC` |
 
-Use cool blue/indigo mesh gradients for spatial depth. A fine grid, sparse two-depth star field, and localized glow may react gently to pointer position. Keep the stars dim enough that product content remains dominant. Do not introduce rainbow gradients.
+Use the project author's NGC 4535 photograph as a square, viewport-covering deep-space background, mirrored horizontally but never vertically. Its side length is always `max(viewport width, viewport height)`, and the square is centered on both axes: landscape screens fill the width and crop the vertical overflow, while portrait screens fill the height and crop the horizontal overflow. Display the photo without any edge feather or transparency mask. Do not add breakpoint-specific image sizes or offsets. A fine grid and localized glow sit above the photo and react promptly to pointer position. Do not introduce rainbow gradients or a visible photo-credit line.
 
 ## Corner radius tokens
 
@@ -91,12 +91,15 @@ Circles are reserved for status dots, ambient fields, window controls, and the c
 ## Motion
 
 - Hero copy: fade and move upward by 12px over about 650ms.
+- Keep the hero description within `480px` and use balanced wrapping so its two lines have similar visual length and stay clear of the product preview.
 - Product preview: fade and move upward by 16px over about 780ms.
 - Hover/focus transitions: 150–220ms.
 - Pointer movement softly shifts the background grid, local glow, and ambient color fields.
-- Sparse near and far star layers drift slowly at different speeds to suggest quiet interstellar travel.
+- A native WebGL fragment shader samples the complete, horizontally mirrored NGC 4535 image and generates the visible star field from one shared lensed coordinate. The galaxy and every primary star therefore bend with the same direction, strength, and pointer response; the CSS image and stars exist only as a static fallback.
+- Keep lensing low-amplitude and radial. Do not add tangential swirl or independently drifting star layers; the pointer response should be noticeable only when watched deliberately, never strong enough to make the large galaxy appear to swim.
 - No scroll choreography, autoplay, particles, typing effects, or pulsing CTAs.
 - Under `prefers-reduced-motion`, render all elements in their final static state.
+- Cap shader pixel density, render at roughly 30fps, and retain the CSS background as the no-WebGL fallback.
 
 ## Responsive behavior
 
