@@ -21,7 +21,8 @@ llama.cpp 服务方案，并明确 Makefile、构建脚本、Tauri Host 和 DSH 
    llama.cpp 动态库及其生产依赖；模型 GGUF 不进入安装包，由用户按需下载。
 2. 构建时先在仓库的生成目录中准备一个可独立运行的 runtime payload；它是打包阶段唯一允许使用的运行时来源。
 3. runtime payload 压缩成单个归档文件，通过 Rust `include_bytes!` 编译进 Tauri 主程序。
-4. 用户首次启动或内置运行时版本变化时，将归档原子解压到应用数据目录；后续启动直接复用。
+4. 应用构建版本沿用参考项目的 Git 版本格式：`<branch>-<YYYYMMDD>-<short-sha>`。用户首次
+   启动或构建版本变化时，将归档原子解压到应用数据目录；版本一致的后续启动直接复用。
 5. DSH 程序文件和用户数据分离。程序文件位于版本化 runtime 目录；配置、凭据、会话、插件和
    桌面端下载的模型使用 DSH 标准 Home：优先继承 `DSH_HOME`，未设置时使用 `~/.dsh`。
 6. 不把构建机的系统 Node、全局 pnpm、全局 pnpm store 或现有 `node_modules` 直接带入安装包。
@@ -93,6 +94,11 @@ DSH 不是单个 JavaScript 文件。它通过 Node 的标准模块加载机制�
 
 macOS 和 Linux 使用相同的相对结构，根目录分别由 Tauri 的 `app_data_dir`/`app_local_data_dir`
 解析，不在业务代码中拼接固定的用户主目录。
+
+`.installed.json` 记录应用的 Git 构建版本、runtime ID 和归档 SHA-256。启动时先在安装锁内比较
+这三个值；全部一致便直接使用现有目录，不读取、计算或解压内置归档。任一值不一致时才校验归档
+SHA-256、解压到临时目录、验证入口，并原子替换目标 runtime。启动页也只在这个分支显示
+“正在解压内置运行环境”，缓存命中时显示“正在准备本地运行环境”。
 
 DSH 数据不放在上述产品私有目录。应用遵循 DSH 标准 Home 解析规则：
 

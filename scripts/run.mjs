@@ -19,7 +19,7 @@ import {
 } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
@@ -42,6 +42,39 @@ const archivePath = join(runtimeBuildDir, `local-dsh-runtime-${target}.tar.gz`);
 const outerManifestPath = `${archivePath}.manifest.json`;
 const pluginDir = join(repo, 'packages', 'dsh-local-model');
 const pluginDevPatch = join(pluginDir, 'dev-hmr.patch.yml');
+const buildVersion = appBuildVersion();
+
+function gitOutput(arguments_) {
+  const result = spawnSync('git', arguments_, {
+    cwd: repo,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (result.status !== 0) return null;
+  return result.stdout.trim() || null;
+}
+
+function sanitizeVersionPart(value) {
+  return value
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function appBuildVersion() {
+  const branch = sanitizeVersionPart(
+    gitOutput(['symbolic-ref', '--short', '-q', 'HEAD'])
+      ?? process.env.GITHUB_HEAD_REF
+      ?? process.env.GITHUB_REF_NAME
+      ?? process.env.CI_COMMIT_REF_NAME
+      ?? 'detached',
+  ) || 'detached';
+  const commitDate = gitOutput(['show', '-s', '--format=%cs', 'HEAD'])
+    ?.replace(/-/g, '') ?? '00000000';
+  const revision = sanitizeVersionPart(
+    gitOutput(['rev-parse', '--short=8', 'HEAD']) ?? 'unknown',
+  ) || 'unknown';
+  return `${branch}-${commitDate}-${revision}`;
+}
 
 function hostTarget() {
   const platform = process.platform;
@@ -445,6 +478,7 @@ function embeddedEnv() {
     DSH_RUNTIME_ARCHIVE_PATH: archivePath,
     DSH_RUNTIME_MANIFEST_PATH: outerManifestPath,
     DSH_MODEL_CATALOG_PATH: join(repo, 'catalog', 'models.json'),
+    LOCAL_DSH_BUILD_VERSION: buildVersion,
     PATH: [join(toolsDir, 'pnpm', 'node_modules', '.bin'), dirname(nodeBin), process.env.PATH ?? ''].join(delimiter),
   };
 }

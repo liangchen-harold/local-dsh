@@ -13,6 +13,7 @@ use crate::error::{AppError, AppResult};
 
 const ARCHIVE: &[u8] = include_bytes!(env!("DSH_RUNTIME_ARCHIVE_PATH"));
 const OUTER_MANIFEST: &str = include_str!(env!("DSH_RUNTIME_MANIFEST_PATH"));
+const APP_BUILD_VERSION: &str = env!("LOCAL_DSH_BUILD_VERSION");
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +64,7 @@ pub struct InstalledRuntime {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct InstalledMarker {
+    app_version: String,
     runtime_id: String,
     archive_sha256: String,
 }
@@ -75,7 +77,7 @@ impl Drop for InstallLock {
     }
 }
 
-pub fn install(app_local_data: &Path) -> AppResult<InstalledRuntime> {
+pub fn install(app_local_data: &Path, on_install: impl FnOnce()) -> AppResult<InstalledRuntime> {
     let outer: OuterManifest = serde_json::from_str(OUTER_MANIFEST)?;
     if outer.schema_version != 1 {
         return Err(AppError::Message(format!(
@@ -88,13 +90,6 @@ pub fn install(app_local_data: &Path) -> AppResult<InstalledRuntime> {
             "embedded runtime archive size does not match manifest".into(),
         ));
     }
-    let actual_sha = format!("{:x}", Sha256::digest(ARCHIVE));
-    if actual_sha != outer.archive_sha256 {
-        return Err(AppError::Message(
-            "embedded runtime archive checksum does not match manifest".into(),
-        ));
-    }
-
     let runtimes = app_local_data.join("runtime");
     fs::create_dir_all(&runtimes)
         .map_err(|error| AppError::io("create runtime directory", &runtimes, error))?;
@@ -113,7 +108,17 @@ pub fn install(app_local_data: &Path) -> AppResult<InstalledRuntime> {
 
     let destination = runtimes.join(&outer.runtime_id);
     if is_complete(&destination, &outer)? {
-        return load_installed(destination, &outer);
+        if let Ok(installed) = load_installed(destination.clone(), &outer) {
+            return Ok(installed);
+        }
+    }
+
+    on_install();
+    let actual_sha = format!("{:x}", Sha256::digest(ARCHIVE));
+    if actual_sha != outer.archive_sha256 {
+        return Err(AppError::Message(
+            "embedded runtime archive checksum does not match manifest".into(),
+        ));
     }
 
     let partial = runtimes.join(format!(
@@ -135,6 +140,7 @@ pub fn install(app_local_data: &Path) -> AppResult<InstalledRuntime> {
     let manifest: RuntimeManifest = read_json(&partial.join("manifest.json"))?;
     validate_manifest(&manifest, &outer, &partial)?;
     let marker = InstalledMarker {
+        app_version: APP_BUILD_VERSION.to_owned(),
         runtime_id: outer.runtime_id.clone(),
         archive_sha256: outer.archive_sha256.clone(),
     };
@@ -159,8 +165,12 @@ fn is_complete(destination: &Path, outer: &OuterManifest) -> AppResult<bool> {
     if !marker_path.is_file() {
         return Ok(false);
     }
-    let marker: InstalledMarker = read_json(&marker_path)?;
-    Ok(marker.runtime_id == outer.runtime_id && marker.archive_sha256 == outer.archive_sha256)
+    let Ok(marker) = read_json::<InstalledMarker>(&marker_path) else {
+        return Ok(false);
+    };
+    Ok(marker.app_version == APP_BUILD_VERSION
+        && marker.runtime_id == outer.runtime_id
+        && marker.archive_sha256 == outer.archive_sha256)
 }
 
 fn load_installed(root: PathBuf, outer: &OuterManifest) -> AppResult<InstalledRuntime> {

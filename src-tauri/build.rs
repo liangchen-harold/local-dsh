@@ -13,10 +13,13 @@ fn main() {
     let archive = required_path("DSH_RUNTIME_ARCHIVE_PATH");
     let manifest = required_path("DSH_RUNTIME_MANIFEST_PATH");
     let catalog = required_path("DSH_MODEL_CATALOG_PATH");
+    let build_version = env::var("LOCAL_DSH_BUILD_VERSION")
+        .expect("LOCAL_DSH_BUILD_VERSION is required; use make dev, make build, or make check");
 
     println!("cargo:rerun-if-changed={}", archive.display());
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rerun-if-changed={}", catalog.display());
+    println!("cargo:rerun-if-env-changed=LOCAL_DSH_BUILD_VERSION");
     println!(
         "cargo:rustc-env=DSH_RUNTIME_ARCHIVE_PATH={}",
         archive.display()
@@ -29,6 +32,7 @@ fn main() {
         "cargo:rustc-env=DSH_MODEL_CATALOG_PATH={}",
         catalog.display()
     );
+    println!("cargo:rustc-env=LOCAL_DSH_BUILD_VERSION={build_version}");
 
     tauri_build::build()
 }

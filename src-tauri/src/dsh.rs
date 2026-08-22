@@ -51,7 +51,7 @@ pub struct HostState {
 impl Default for HostState {
     fn default() -> Self {
         Self {
-            status: Mutex::new(DshStatus::new("installing", None)),
+            status: Mutex::new(DshStatus::new("preparing", None)),
             runtime: Mutex::new(None),
             dsh_child: Mutex::new(None),
             llama_child: Mutex::new(None),
@@ -64,6 +64,7 @@ impl Default for HostState {
 }
 
 pub fn start_in_background(app: AppHandle) {
+    set_status(&app, DshStatus::new("preparing", None));
     thread::spawn(move || {
         if let Err(error) = start(&app) {
             set_status(&app, DshStatus::new("failed", Some(error.to_string())));
@@ -72,13 +73,14 @@ pub fn start_in_background(app: AppHandle) {
 }
 
 pub fn start(app: &AppHandle) -> AppResult<()> {
-    set_status(app, DshStatus::new("installing", None));
     stop_dsh(app);
     let app_data = app
         .path()
         .app_local_data_dir()
         .map_err(|error| AppError::Message(format!("resolve app local data directory: {error}")))?;
-    let runtime = crate::runtime::install(&app_data)?;
+    let runtime = crate::runtime::install(&app_data, || {
+        set_status(app, DshStatus::new("installing", None));
+    })?;
     let bridge = crate::control::ensure_started(app)?;
     *app.state::<HostState>()
         .runtime

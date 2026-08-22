@@ -4,6 +4,7 @@ const retry = document.querySelector('#retry');
 
 function render(value) {
   const labels = {
+    preparing: '正在准备本地运行环境…',
     installing: '正在解压内置运行环境…',
     starting: '正在启动 DeepSeek Harness…',
     ready: '启动完成，正在打开 DSH…',
