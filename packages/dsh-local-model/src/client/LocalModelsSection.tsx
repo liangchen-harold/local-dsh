@@ -25,17 +25,33 @@ function serviceText(status: LlamaStatus): string {
   return '未启动；启动模型后会自动设为 DSH 新会话的默认模型。'
 }
 
-function progressOf(model: ModelStatus): number {
-  const progress = model.progress
-  if (progress === undefined || progress.totalBytes <= 0) return 0
-  return Math.max(0, Math.min(100, progress.receivedBytes / progress.totalBytes * 100))
+function progressOf(value: number, total: number): number {
+  if (total <= 0) return 0
+  return Math.max(0, Math.min(100, value / total * 100))
+}
+
+function fileRoleText(role: string | undefined): string {
+  return role === 'model' ? '模型文件' : '文件'
+}
+
+function ProgressRow(props: { label: string; value: number; total: number }): JSX.Element {
+  const percentage = progressOf(props.value, props.total)
+  return <div className="localDshModels__progressRow">
+    <span className="localDshModels__progressLabel">{props.label}</span>
+    <div className="localDshModels__progress" role="progressbar" aria-label={`${props.label}进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percentage)}>
+      <span style={{ width: `${percentage}%` }} />
+    </div>
+    <span className="localDshModels__progressValue">{Math.round(percentage)}%</span>
+  </div>
 }
 
 function progressText(model: ModelStatus): string {
-  if (model.installed) return '已安装并校验'
   const progress = model.progress
+  if (model.installed) return '已安装并校验'
   if (progress === undefined) return ''
-  if (progress.state === 'running') return `${progress.fileRole ?? '文件'} ${Math.round(progressOf(model))}%`
+  if (progress.state === 'queued') return '等待下载'
+  if (progress.state === 'downloading') return `正在下载${fileRoleText(progress.fileRole)} · ${bytes(progress.downloadedBytes)} / ${bytes(progress.totalBytes)}`
+  if (progress.state === 'verifying') return `正在校验${fileRoleText(progress.fileRole)} · ${bytes(progress.verifiedBytes)} / ${bytes(progress.totalBytes)}`
   if (progress.state === 'completed') return '下载及校验完成'
   if (progress.state === 'cancelled') return '下载已取消，可继续下载'
   return progress.message ?? progress.state
@@ -56,7 +72,7 @@ export function LocalModelsSection(): JSX.Element {
 
   useEffect(() => {
     void load()
-    const timer = window.setInterval(() => { void load() }, 1500)
+    const timer = window.setInterval(() => { void load() }, 500)
     return () => window.clearInterval(timer)
   }, [load])
 
@@ -98,7 +114,6 @@ export function LocalModelsSection(): JSX.Element {
 
     <ul className="localDshModels__list">
       {(state?.models ?? []).map((model) => {
-        const percentage = progressOf(model)
         const isRunning = runningId === model.id && state?.llama.state === 'ready'
         return <li className="localDshModels__card" key={model.id}>
           <div className="localDshModels__cardHead">
@@ -106,8 +121,9 @@ export function LocalModelsSection(): JSX.Element {
             <span className="localDshModels__badge">{isRunning ? '运行中' : model.installed ? '已安装' : bytes(model.totalSize)}</span>
           </div>
           <p className="localDshModels__muted">{model.description}</p>
-          {model.downloading && <div className="localDshModels__progress" aria-label={`下载进度 ${Math.round(percentage)}%`}>
-            <span style={{ width: `${percentage}%` }} />
+          {model.downloading && model.progress !== undefined && <div className="localDshModels__progressGroup">
+            <ProgressRow label="下载" value={model.progress.downloadedBytes} total={model.progress.totalBytes} />
+            <ProgressRow label="校验" value={model.progress.verifiedBytes} total={model.progress.totalBytes} />
           </div>}
           <div className="localDshModels__actions">
             <span className="localDshModels__meta" aria-live="polite">{progressText(model)}</span>

@@ -1,7 +1,8 @@
 export interface DownloadProgress {
   state: string
   fileRole?: string
-  receivedBytes: number
+  downloadedBytes: number
+  verifiedBytes: number
   totalBytes: number
   message?: string
 }

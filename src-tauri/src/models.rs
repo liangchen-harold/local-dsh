@@ -9,7 +9,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use reqwest::{StatusCode, blocking::Client, header::RANGE};
@@ -72,7 +72,8 @@ pub struct DownloadProgress {
     model_id: String,
     state: String,
     file_role: Option<String>,
-    received_bytes: u64,
+    downloaded_bytes: u64,
+    verified_bytes: u64,
     total_bytes: u64,
     message: Option<String>,
 }
@@ -173,7 +174,8 @@ pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> 
             model_id: model_id.clone(),
             state: "queued".into(),
             file_role: None,
-            received_bytes: 0,
+            downloaded_bytes: 0,
+            verified_bytes: 0,
             total_bytes: model.files.iter().map(|file| file.size).sum(),
             message: None,
         },
@@ -194,7 +196,8 @@ pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> 
                         model_id: model.id.clone(),
                         state: "completed".into(),
                         file_role: None,
-                        received_bytes: model.files.iter().map(|file| file.size).sum(),
+                        downloaded_bytes: model.files.iter().map(|file| file.size).sum(),
+                        verified_bytes: model.files.iter().map(|file| file.size).sum(),
                         total_bytes: model.files.iter().map(|file| file.size).sum(),
                         message: None,
                     },
@@ -203,21 +206,15 @@ pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> 
                     publish_llama_failure(&app, Some(&model), error.to_string());
                 }
             }
-            Err(error) => publish_download_progress(
+            Err(error) => finish_download_progress(
                 &app,
-                DownloadProgress {
-                    model_id: model.id.clone(),
-                    state: if cancel.load(Ordering::Relaxed) {
-                        "cancelled"
-                    } else {
-                        "failed"
-                    }
-                    .into(),
-                    file_role: None,
-                    received_bytes: 0,
-                    total_bytes: model.files.iter().map(|file| file.size).sum(),
-                    message: Some(error.to_string()),
+                &model,
+                if cancel.load(Ordering::Relaxed) {
+                    "cancelled"
+                } else {
+                    "failed"
                 },
+                Some(error.to_string()),
             ),
         }
     });
@@ -288,6 +285,34 @@ fn publish_download_progress(app: &AppHandle, progress: DownloadProgress) {
         .expect("download progress state poisoned")
         .insert(progress.model_id.clone(), progress.clone());
     let _ = app.emit("model-download-progress", &progress);
+}
+
+fn finish_download_progress(
+    app: &AppHandle,
+    model: &ModelDefinition,
+    status: &str,
+    message: Option<String>,
+) {
+    let total_bytes = model.files.iter().map(|file| file.size).sum();
+    let previous = app
+        .state::<HostState>()
+        .download_progress
+        .lock()
+        .expect("download progress state poisoned")
+        .get(&model.id)
+        .cloned();
+    publish_download_progress(
+        app,
+        DownloadProgress {
+            model_id: model.id.clone(),
+            state: status.into(),
+            file_role: previous.as_ref().and_then(|value| value.file_role.clone()),
+            downloaded_bytes: previous.as_ref().map_or(0, |value| value.downloaded_bytes),
+            verified_bytes: previous.as_ref().map_or(0, |value| value.verified_bytes),
+            total_bytes,
+            message,
+        },
+    );
 }
 
 fn catalog() -> AppResult<Catalog> {
@@ -391,16 +416,47 @@ fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool)
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(12 * 60 * 60))
         .build()?;
+    let total_bytes = model.files.iter().map(|file| file.size).sum();
+    let mut downloaded_bytes = 0;
+    let mut verified_bytes = 0;
     for file in &model.files {
         if cancel.load(Ordering::Relaxed) {
             return Err(AppError::Message("模型下载已取消".into()));
         }
         let destination = directory.join(&file.file_name);
-        if file_matches(&destination, file)? {
+        if file_matches(
+            app,
+            model,
+            file,
+            &destination,
+            cancel,
+            downloaded_bytes + file.size,
+            verified_bytes,
+            total_bytes,
+        )? {
+            downloaded_bytes += file.size;
+            verified_bytes += file.size;
             continue;
         }
         let part = partials.join(format!("{}.part", file.file_name));
-        download_file(app, &client, model, file, &part, cancel)?;
+        if fs::metadata(&part)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0)
+            != file.size
+        {
+            download_file(
+                app,
+                &client,
+                model,
+                file,
+                &part,
+                cancel,
+                downloaded_bytes,
+                verified_bytes,
+                total_bytes,
+            )?;
+        }
+        downloaded_bytes += file.size;
         if fs::metadata(&part)
             .map(|metadata| metadata.len())
             .unwrap_or(0)
@@ -411,7 +467,16 @@ fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool)
                 file.source_file_name
             )));
         }
-        let actual = sha256_file(&part)?;
+        let actual = sha256_file(
+            app,
+            model,
+            file,
+            &part,
+            cancel,
+            downloaded_bytes,
+            verified_bytes,
+            total_bytes,
+        )?;
         if actual != file.sha256 {
             let _ = fs::remove_file(&part);
             return Err(AppError::Message(format!(
@@ -419,6 +484,7 @@ fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool)
                 file.source_file_name
             )));
         }
+        verified_bytes += file.size;
         if destination.exists() {
             fs::remove_file(&destination)
                 .map_err(|error| AppError::io("replace model file", &destination, error))?;
@@ -460,6 +526,9 @@ fn download_file(
     file: &ModelFile,
     part: &Path,
     cancel: &AtomicBool,
+    downloaded_before: u64,
+    verified_bytes: u64,
+    total_bytes: u64,
 ) -> AppResult<()> {
     let mut received = fs::metadata(part)
         .map(|metadata| metadata.len())
@@ -500,7 +569,20 @@ fn download_file(
             .set_len(0)
             .map_err(|error| AppError::io("reset partial model file", part, error))?;
     }
+    publish_download_progress(
+        app,
+        DownloadProgress {
+            model_id: model.id.clone(),
+            state: "downloading".into(),
+            file_role: Some(file.role.clone()),
+            downloaded_bytes: downloaded_before + received,
+            verified_bytes,
+            total_bytes,
+            message: None,
+        },
+    );
     let mut buffer = vec![0_u8; 1024 * 1024];
+    let mut last_update = Instant::now();
     loop {
         if cancel.load(Ordering::Relaxed) {
             output
@@ -518,17 +600,21 @@ fn download_file(
             .write_all(&buffer[..count])
             .map_err(|error| AppError::io("write partial model file", part, error))?;
         received += count as u64;
-        publish_download_progress(
-            app,
-            DownloadProgress {
-                model_id: model.id.clone(),
-                state: "running".into(),
-                file_role: Some(file.role.clone()),
-                received_bytes: received,
-                total_bytes: file.size,
-                message: None,
-            },
-        );
+        if received == file.size || last_update.elapsed() >= Duration::from_millis(100) {
+            publish_download_progress(
+                app,
+                DownloadProgress {
+                    model_id: model.id.clone(),
+                    state: "downloading".into(),
+                    file_role: Some(file.role.clone()),
+                    downloaded_bytes: downloaded_before + received,
+                    verified_bytes,
+                    total_bytes,
+                    message: None,
+                },
+            );
+            last_update = Instant::now();
+        }
     }
     output
         .flush()
@@ -536,22 +622,66 @@ fn download_file(
     Ok(())
 }
 
-fn file_matches(path: &Path, file: &ModelFile) -> AppResult<bool> {
+fn file_matches(
+    app: &AppHandle,
+    model: &ModelDefinition,
+    file: &ModelFile,
+    path: &Path,
+    cancel: &AtomicBool,
+    downloaded_bytes: u64,
+    verified_before: u64,
+    total_bytes: u64,
+) -> AppResult<bool> {
     if !path
         .metadata()
         .is_ok_and(|metadata| metadata.is_file() && metadata.len() == file.size)
     {
         return Ok(false);
     }
-    Ok(sha256_file(path)? == file.sha256)
+    Ok(sha256_file(
+        app,
+        model,
+        file,
+        path,
+        cancel,
+        downloaded_bytes,
+        verified_before,
+        total_bytes,
+    )? == file.sha256)
 }
 
-fn sha256_file(path: &Path) -> AppResult<String> {
+fn sha256_file(
+    app: &AppHandle,
+    model: &ModelDefinition,
+    file: &ModelFile,
+    path: &Path,
+    cancel: &AtomicBool,
+    downloaded_bytes: u64,
+    verified_before: u64,
+    total_bytes: u64,
+) -> AppResult<String> {
     let mut input =
         File::open(path).map_err(|error| AppError::io("open file for checksum", path, error))?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0_u8; 1024 * 1024];
+    let mut verified = 0;
+    let mut last_update = Instant::now();
+    publish_download_progress(
+        app,
+        DownloadProgress {
+            model_id: model.id.clone(),
+            state: "verifying".into(),
+            file_role: Some(file.role.clone()),
+            downloaded_bytes,
+            verified_bytes: verified_before,
+            total_bytes,
+            message: None,
+        },
+    );
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(AppError::Message("模型校验已取消".into()));
+        }
         let count = input
             .read(&mut buffer)
             .map_err(|error| AppError::io("read file for checksum", path, error))?;
@@ -559,6 +689,22 @@ fn sha256_file(path: &Path) -> AppResult<String> {
             break;
         }
         hash.update(&buffer[..count]);
+        verified += count as u64;
+        if verified == file.size || last_update.elapsed() >= Duration::from_millis(100) {
+            publish_download_progress(
+                app,
+                DownloadProgress {
+                    model_id: model.id.clone(),
+                    state: "verifying".into(),
+                    file_role: Some(file.role.clone()),
+                    downloaded_bytes,
+                    verified_bytes: verified_before + verified,
+                    total_bytes,
+                    message: None,
+                },
+            );
+            last_update = Instant::now();
+        }
     }
     Ok(format!("{:x}", hash.finalize()))
 }
@@ -599,11 +745,6 @@ fn start_llama_inner(
         .iter()
         .find(|file| file.role == "model")
         .ok_or_else(|| AppError::Message("model catalog has no main model file".into()))?;
-    let mmproj_file = model
-        .files
-        .iter()
-        .find(|file| file.role == "mmproj")
-        .ok_or_else(|| AppError::Message("model catalog has no mmproj file".into()))?;
     let port = if requested_port == 0 {
         reserve_port()?
     } else {
@@ -630,8 +771,6 @@ fn start_llama_inner(
     command
         .arg("-m")
         .arg(directory.join(&model_file.file_name))
-        .arg("--mmproj")
-        .arg(directory.join(&mmproj_file.file_name))
         .arg("--alias")
         .arg(&model.alias)
         .arg("--host")
@@ -694,15 +833,10 @@ fn start_llama_inner(
             .filter(|response| response.status().is_success())
             .and_then(|response| response.json::<serde_json::Value>().ok())
             .and_then(|props| {
-                let vision_ready = props
-                    .pointer("/modalities/vision")
-                    .and_then(serde_json::Value::as_bool)
-                    == Some(true);
-                let context_window = props
+                props
                     .pointer("/default_generation_settings/n_ctx")
                     .and_then(serde_json::Value::as_u64)
-                    .filter(|value| *value > 0);
-                if vision_ready { context_window } else { None }
+                    .filter(|value| *value > 0)
             });
         if let Some(context_window) = ready_context_window {
             let ready = LlamaStatus {

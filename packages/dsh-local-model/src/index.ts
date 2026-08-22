@@ -133,13 +133,13 @@ async function activateModel(ctx: Context, status: LlamaStatus): Promise<void> {
     apiKeyEnv: LOCAL_API_KEY_ENV,
     api: 'openai-completions',
     baseURL: `${endpoint}/v1`,
-    defaultInput: ['text', 'image'],
+    defaultInput: ['text'],
     models: [{
       id: model,
       name: status.modelLabel,
       contextWindow,
       maxTokens: 8192,
-      input: ['text', 'image'],
+      input: ['text'],
     }],
   }
   const settings = ctx.settings.get(LLM_SETTINGS) as { providers?: Record<string, unknown> } | undefined

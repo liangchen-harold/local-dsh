@@ -19,7 +19,7 @@ DSH React Client
                       └─ llama-server 进程与健康检查
 ```
 
-- Client 插件注册 DSH `settings.section`，显示模型下载、进度、启动和停止状态。
+- Client 插件注册 DSH `settings.section`，分别显示模型下载与 SHA-256 校验进度，以及启动和停止状态。
 - Host 插件只开放固定的 model ID 操作，把同源请求转给桌面壳的 loopback 控制桥。
 - Rust 是本机能力的唯一所有者；浏览器不能传入下载 URL、目标路径、可执行文件或任意参数。
 - 控制桥和 llama.cpp 每次应用启动分别使用随机端口和独立的 256-bit token。地址与 token 只注入
@@ -60,6 +60,9 @@ bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子
 `llm-pi-ai` 的 `local-llama` provider，并通过 `agentDefaultModel` 保存选中的 alias。对应的随机值只在
 本轮进程环境中存在，同时通过 llama.cpp 标准的 `LLAMA_API_KEY` 环境变量启用认证；安装记录只描述
 GGUF 文件，不承担 provider 配置职责。
+
+当前 DSH 客户端没有图片输入链路，Provider 只声明 `text` 输入。模型目录不下载 mmproj，Rust Host
+也不向 llama.cpp 传入多模态 projector；以后启用视觉能力时需要三层同时恢复，不能只改 Provider 文案。
 
 上下文长度也不写死在 catalog 或插件中。Rust Host 不传 `--ctx-size`，由 llama.cpp 读取 GGUF 的
 原生上下文元数据，并启用 `--fit on` 按设备可用内存自动适配；服务就绪后再从 `/props` 读取实际

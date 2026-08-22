@@ -553,7 +553,6 @@ ${DSH_HOME:-~/.dsh}/models/
 │  └─ <download-id>.part
 └─ <model-id>/
    ├─ model.gguf
-   ├─ mmproj.gguf                         # 仅多模态模型需要
    └─ installation.json
 ```
 
@@ -566,9 +565,11 @@ ${DSH_HOME:-~/.dsh}/models/
 
 - 稳定 model ID 和显示信息；
 - 主 GGUF 的 URL、文件名、期望大小和 SHA-256；
-- 可选 mmproj 的 URL、文件名、期望大小和 SHA-256；
 - 建议上下文大小和最低内存提示；
 - 与内置 llama.cpp 版本的兼容性说明。
+
+当前 DSH 客户端不提供图片输入，因此第一版目录只分发文本推理所需的主 GGUF，不下载或加载
+multimodal projector。未来只有在 DSH 完成视觉输入链路后，才随对应版本恢复相关资源和能力声明。
 
 第一版可以参考现有项目提供少量经过验证的 GGUF，而不是开放 renderer 传入任意下载 URL 或任意
 目标路径。模型目录升级随桌面客户端发布，并经过下载和推理 smoke test。
@@ -580,10 +581,10 @@ Rust Host 提供受控、可取消、可续传的下载能力：
 1. 由 model ID 在内置 catalog 中解析 URL 和目标文件；
 2. 临时文件写入 `models/.downloads/`；
 3. 已有 partial 文件时使用 HTTP `Range` 续传；服务端不接受 Range 时安全地从零开始；
-4. 持续发送 received/total/progress 事件；
+4. 分别按真实读取字节持续发送 downloaded/verified/total 进度，下载与 SHA-256 校验在界面中独立展示；
 5. 完成后校验长度和 SHA-256；
 6. 将文件原子移动到 `models/<model-id>/`；
-7. 主 GGUF 和 mmproj 都完成后最后写 `installation.json`；
+7. 主 GGUF 完成后最后写 `installation.json`；
 8. 失败或取消时保留可续传 partial，但不产生有效安装标记。
 
 下载队列和按钮状态可以由桌面 UI 管理，但 renderer 只能提交 catalog model ID，不获得任意网络下载
@@ -603,7 +604,6 @@ Rust Host 不从 renderer 接收可执行文件路径，只允许启动 manifest
 ```text
 llama-server
 -m <DSH_HOME>/models/<model-id>/model.gguf
---mmproj <DSH_HOME>/models/<model-id>/mmproj.gguf
 --alias <model-alias>
 --host 127.0.0.1
 --port <managed-port>
@@ -619,7 +619,7 @@ llama-server
 1. 启动前校验 `installation.json` 和模型文件；
 2. 默认只监听 loopback，不提供 `0.0.0.0` 开关；
 3. stdout/stderr 写入桌面应用日志目录的 `llama-server.log`；
-4. 在限定时间内轮询 `/props`，多模态模型必须确认 vision modality 已启用，并读取实际上下文长度；
+4. 在限定时间内轮询 `/props` 并读取实际上下文长度；
 5. 模型切换前停止旧服务；
 6. 进程异常退出后更新状态并保留日志；
 7. 桌面应用退出时无条件清理它创建的 `llama-server` 进程树。
@@ -710,7 +710,7 @@ DSH Web UI 是本地代理控制面，能够驱动文件访问和命令执行，
 - 随机 loopback 端口可访问；
 - 停止后端口释放且无遗留子进程；
 - 全程不访问系统 Node/pnpm。
-- 使用测试 GGUF 启动 `llama-server`，`/props` 返回成功；多模态测试模型必须报告 vision modality；
+- 使用测试 GGUF 启动 `llama-server`，`/props` 返回成功；
 
 ### 16.3 已构建产物验证
 

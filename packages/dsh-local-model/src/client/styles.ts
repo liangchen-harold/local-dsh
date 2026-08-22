@@ -124,4 +124,28 @@ export const styles = String.raw`
   background: var(--dsw-alias-brand-primary);
   transition: width .2s ease;
 }
+.localDshModels__progressGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.localDshModels__progressRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.localDshModels__progressLabel,
+.localDshModels__progressValue {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+.localDshModels__progressLabel {
+  width: 24px;
+}
+.localDshModels__progressValue {
+  width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 `
