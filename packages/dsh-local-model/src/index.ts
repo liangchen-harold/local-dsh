@@ -7,6 +7,7 @@ import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 
 const API_ROOT = '/api/local-models'
 const PROVIDER_ID = 'local-llama'
+const LOCAL_API_KEY_ENV = 'LOCAL_DSH_LLAMA_API_KEY'
 const LLM_SETTINGS = settingsNamespace('llm-pi-ai')
 const MAX_BODY_BYTES = 64 * 1024
 
@@ -114,11 +115,23 @@ function readyStatus(reply: BridgeReply): LlamaStatus {
 async function activateModel(ctx: Context, status: LlamaStatus): Promise<void> {
   const endpoint = status.endpoint as string
   const model = status.modelAlias as string
+  const apiKey = process.env[LOCAL_API_KEY_ENV]
+  if (apiKey === undefined || apiKey.length === 0) {
+    throw new Error('Local llama.cpp credential is unavailable')
+  }
+  const probe = await fetch(`${endpoint}/v1/models`, {
+    headers: { authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(5_000),
+  })
+  if (!probe.ok) {
+    throw new Error(`Local llama.cpp credential probe failed with HTTP ${probe.status}`)
+  }
   await ctx.settings.mutate(LLM_SETTINGS, [{
     op: 'set',
     path: ['providers', PROVIDER_ID],
     value: {
       displayName: 'Local llama.cpp',
+      apiKeyEnv: LOCAL_API_KEY_ENV,
       api: 'openai-completions',
       baseURL: `${endpoint}/v1`,
       defaultInput: ['text', 'image'],

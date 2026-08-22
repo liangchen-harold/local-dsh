@@ -511,6 +511,13 @@ fn start_llama_inner(
         .expect("runtime state poisoned")
         .clone()
         .ok_or_else(|| AppError::Message("内置 runtime 尚未就绪".into()))?;
+    let api_key = state
+        .control_bridge
+        .lock()
+        .expect("control bridge state poisoned")
+        .as_ref()
+        .map(|bridge| bridge.llama_api_key.clone())
+        .ok_or_else(|| AppError::Message("本机模型凭据尚未就绪".into()))?;
     let executable = safe_join(&runtime.root, &runtime.manifest.entries.llama_server)?;
     let directory = model_dir(&home, &model.id);
     let model_file = model
@@ -562,6 +569,7 @@ fn start_llama_inner(
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
+    command.env("LLAMA_API_KEY", &api_key);
     hide_console(&mut command);
     let child = command
         .spawn()
@@ -604,6 +612,7 @@ fn start_llama_inner(
         }
         let vision_ready = client
             .get(format!("{endpoint}/props"))
+            .bearer_auth(&api_key)
             .send()
             .ok()
             .filter(|response| response.status().is_success())

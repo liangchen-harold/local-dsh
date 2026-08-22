@@ -25,6 +25,7 @@ const MAX_BODY_BYTES: u64 = 64 * 1024;
 pub struct ControlBridge {
     pub url: String,
     pub token: String,
+    pub llama_api_key: String,
     stop: Arc<AtomicBool>,
 }
 
@@ -64,20 +65,26 @@ pub fn ensure_started(app: &AppHandle) -> AppResult<ControlBridge> {
         .map_err(|error| AppError::Message(format!("read control bridge address: {error}")))?;
     let server = Server::from_listener(listener, None)
         .map_err(|error| AppError::Message(format!("start Local DSH control bridge: {error}")))?;
-    let mut secret = [0_u8; 32];
-    getrandom::fill(&mut secret)
-        .map_err(|error| AppError::Message(format!("generate control bridge token: {error}")))?;
-    let token: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
+    let token = random_token("control bridge")?;
+    let llama_api_key = random_token("llama.cpp API")?;
     let stop = Arc::new(AtomicBool::new(false));
     let bridge = ControlBridge {
         url: format!("http://{address}"),
         token: token.clone(),
+        llama_api_key,
         stop: stop.clone(),
     };
     let app = app.clone();
     thread::spawn(move || serve(app, server, token, stop));
     *slot = Some(bridge.clone());
     Ok(bridge)
+}
+
+fn random_token(purpose: &str) -> AppResult<String> {
+    let mut secret = [0_u8; 32];
+    getrandom::fill(&mut secret)
+        .map_err(|error| AppError::Message(format!("generate {purpose} token: {error}")))?;
+    Ok(secret.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn serve(app: AppHandle, server: Server, token: String, stop: Arc<AtomicBool>) {

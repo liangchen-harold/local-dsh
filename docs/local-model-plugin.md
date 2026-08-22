@@ -22,8 +22,8 @@ DSH React Client
 - Client 插件注册 DSH `settings.section`，显示模型下载、进度、启动和停止状态。
 - Host 插件只开放固定的 model ID 操作，把同源请求转给桌面壳的 loopback 控制桥。
 - Rust 是本机能力的唯一所有者；浏览器不能传入下载 URL、目标路径、可执行文件或任意参数。
-- 控制桥每次应用启动使用随机端口和 256-bit token。地址与 token 只注入 DSH Host 子进程，
-  不暴露给浏览器 bundle。
+- 控制桥和 llama.cpp 每次应用启动分别使用随机端口和独立的 256-bit token。地址与 token 只注入
+  DSH Host 子进程，不暴露给浏览器 bundle，也不要求用户保存或输入 API Key。
 
 ## DSH 标准 profile
 
@@ -56,8 +56,10 @@ bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子
 | POST | `/api/local-models/llama/start` | 校验模型、启动服务并切换 DSH 默认模型 |
 | POST | `/api/local-models/llama/stop` | 停止桌面端创建的 llama.cpp 服务 |
 
-启动成功后，Host 插件把 loopback endpoint 写入 DSH `llm-pi-ai` 的 `local-llama` provider，并通过
-`agentDefaultModel` 保存选中的 alias。安装记录只描述 GGUF 文件，不承担 provider 配置职责。
+启动成功后，Host 插件把 loopback endpoint 和内部 `LOCAL_DSH_LLAMA_API_KEY` 凭据引用写入 DSH
+`llm-pi-ai` 的 `local-llama` provider，并通过 `agentDefaultModel` 保存选中的 alias。对应的随机值只在
+本轮进程环境中存在，同时通过 llama.cpp 标准的 `LLAMA_API_KEY` 环境变量启用认证；安装记录只描述
+GGUF 文件，不承担 provider 配置职责。
 
 ## 构建与验证
 

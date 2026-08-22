@@ -122,6 +122,7 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
     command.env("PATH", runtime_path);
     command.env("LOCAL_DSH_CONTROL_URL", &bridge.url);
     command.env("LOCAL_DSH_CONTROL_TOKEN", &bridge.token);
+    command.env("LOCAL_DSH_LLAMA_API_KEY", &bridge.llama_api_key);
     hide_console(&mut command);
     let child = command
         .spawn()
