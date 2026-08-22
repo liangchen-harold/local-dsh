@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Local DSH</title>
+  <desc id="description">Local above DSH on a dark application icon.</desc>
+  <defs>
+    <linearGradient id="surface" x1="72" y1="44" x2="440" y2="468" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#111B30"/>
+      <stop offset="0.56" stop-color="#0A111F"/>
+      <stop offset="1" stop-color="#070B13"/>
+    </linearGradient>
+    <linearGradient id="local-gradient" x1="88" y1="0" x2="424" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4D8DFF"/>
+      <stop offset="0.5" stop-color="#3EA9E7"/>
+      <stop offset="1" stop-color="#36BFD1"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="20" y="20" width="472" height="472" rx="78" fill="url(#surface)"/>
+  <rect x="20.75" y="20.75" width="470.5" height="470.5" rx="77.25" fill="none" stroke="#AFC2FF" stroke-opacity="0.18" stroke-width="1.5"/>
+
+  <text
+    x="256"
+    y="232"
+    fill="url(#local-gradient)"
+    font-family="Arial, Helvetica, sans-serif"
+    font-size="143"
+    font-weight="700"
+    letter-spacing="-5"
+    text-anchor="middle"
+  >Local</text>
+  <text
+    x="256"
+    y="394"
+    fill="#F4F7FF"
+    font-family="Arial, Helvetica, sans-serif"
+    font-size="174"
+    font-weight="700"
+    letter-spacing="-5"
+    text-anchor="middle"
+  >DSH</text>
+</svg>

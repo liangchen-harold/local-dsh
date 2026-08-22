@@ -25,17 +25,10 @@ main {
   width: 4.5rem;
   height: 4.5rem;
   margin: 0 auto 1.25rem;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(138, 166, 255, 0.45);
-  border-radius: 1.25rem;
-  color: #a7bdff;
-  background: rgba(54, 86, 181, 0.16);
-  font-weight: 750;
-  letter-spacing: 0.08em;
+  display: block;
+  filter: drop-shadow(0 0.75rem 1.75rem rgba(34, 71, 157, 0.24));
 }
 
-h1 { margin: 0 0 0.8rem; font-size: 1.8rem; }
 p { color: #bac5d6; }
 .detail { min-height: 3rem; color: #78869c; font-size: 0.9rem; white-space: pre-wrap; }
 
