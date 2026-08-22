@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Local DSH 是基于 DeepSeek Harness 构建、支持端侧模型推理的开源桌面客户端。"
+    />
+    <meta name="theme-color" content="#070a10" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>Local DSH — 把强大的 AI 留在本机</title>
+  </head>
+  <body>
+    <div class="page-shell">
+      <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
+      <div class="space-field" aria-hidden="true">
+        <div class="stellar-haze"></div>
+        <div class="star-layer stars-far"></div>
+        <div class="star-layer stars-near"></div>
+        <span class="star-flare star-flare-one"></span>
+        <span class="star-flare star-flare-two"></span>
+      </div>
+      <div class="ambient ambient-one" aria-hidden="true"></div>
+      <div class="ambient ambient-two" aria-hidden="true"></div>
+      <div class="ambient ambient-three" aria-hidden="true"></div>
+
+      <header class="site-header">
+        <a class="github-link" href="https://github.com/" target="_blank" rel="noreferrer" aria-label="GitHub">
+          <svg class="github-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2.8a9.4 9.4 0 0 0-3 18.3c.5.1.7-.2.7-.5v-1.8c-2.9.6-3.5-1.2-3.5-1.2-.5-1.2-1.2-1.5-1.2-1.5-1-.7.1-.7.1-.7 1.1.1 1.7 1.1 1.7 1.1 1 1.7 2.6 1.2 3 .9.1-.7.4-1.2.7-1.5-2.3-.3-4.7-1.1-4.7-5.1 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.7 9.7 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 4-2.4 4.8-4.7 5.1.4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5A9.4 9.4 0 0 0 12 2.8Z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+
+        <div class="language-picker">
+          <button
+            class="language-toggle"
+            id="language-toggle"
+            type="button"
+            aria-label="选择语言"
+            data-i18n-aria-label="languageMenuLabel"
+            aria-haspopup="menu"
+            aria-controls="language-options"
+            aria-expanded="false"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18M12 3c2.2 2.45 3.4 5.5 3.4 9s-1.2 6.55-3.4 9c-2.2-2.45-3.4-5.5-3.4-9S9.8 5.45 12 3Z" />
+            </svg>
+          </button>
+
+          <div
+            class="language-options"
+            id="language-options"
+            role="menu"
+            aria-label="选择语言"
+            data-i18n-aria-label="languageMenuLabel"
+            hidden
+          >
+            <button class="language-option" type="button" role="menuitemradio" data-locale="zh" aria-checked="true">
+              <span>中文</span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>
+            </button>
+            <button class="language-option" type="button" role="menuitemradio" data-locale="en" aria-checked="false">
+              <span>English</span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="hero">
+        <section class="hero-copy" aria-labelledby="hero-title">
+          <div class="brand-lockup">
+            <h1 id="hero-title"><span>Local</span> DSH</h1>
+            <div class="disclaimer">
+              <button
+                class="disclaimer-trigger"
+                id="disclaimer-trigger"
+                type="button"
+                aria-label="查看社区项目说明"
+                data-i18n-aria-label="disclaimerButtonLabel"
+                aria-controls="disclaimer-note"
+                aria-expanded="false"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M9.75 9a2.25 2.25 0 1 1 3.1 2.08c-.6.28-.85.67-.85 1.42v.25" />
+                  <path d="M12 16.25h.01" />
+                </svg>
+              </button>
+              <div class="disclaimer-note" id="disclaimer-note" role="note">
+                <p data-i18n="disclaimerText">Local DSH 是由社区独立维护的开源项目，非 DeepSeek 官方产品，与 DeepSeek 无隶属或背书关系。</p>
+              </div>
+            </div>
+          </div>
+
+          <p class="hero-description" data-i18n="description">
+            基于 DeepSeek Harness 构建的开源本地客户端。无需复杂配置，下载即运行。支持端侧模型推理，数据不出本地。
+          </p>
+
+          <div class="download-group">
+            <a class="download-button" href="#download">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M16.7 12.7c0-2.2 1.8-3.3 1.9-3.4a4 4 0 0 0-3.1-1.7c-1.3-.1-2.6.8-3.3.8-.7 0-1.7-.8-2.8-.8a4.2 4.2 0 0 0-3.6 2.2c-1.5 2.7-.4 6.7 1.1 8.8.7 1 1.6 2.2 2.8 2.1 1.1 0 1.5-.7 2.9-.7 1.3 0 1.7.7 2.8.7 1.2 0 1.9-1 2.6-2.1a9 9 0 0 0 1.2-2.5 3.8 3.8 0 0 1-2.5-3.4Zm-2-6.5A3.8 3.8 0 0 0 15.6 3a3.9 3.9 0 0 0-2.9 1.5 3.6 3.6 0 0 0-.9 3 3.2 3.2 0 0 0 2.9-1.3Z" fill="currentColor" stroke="none" />
+              </svg>
+              <span data-i18n="downloadMacos">下载 macOS 版</span>
+            </a>
+          </div>
+
+          <ul class="benefit-list" aria-label="Local DSH 优势" data-i18n-aria-label="benefitsLabel">
+            <li>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 10 2.5 2.5L14 7" /></svg>
+              <span data-i18n="benefitLocal">端侧模型加速</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 10 2.5 2.5L14 7" /></svg>
+              <span data-i18n="benefitReady">无需配置环境</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 10 2.5 2.5L14 7" /></svg>
+              <span data-i18n="benefitOpen">兼容 DSH 插件</span>
+            </li>
+          </ul>
+        </section>
+
+        <section class="visual-stage" aria-label="Local DSH 产品界面预览" data-i18n-aria-label="previewLabel">
+          <div class="preview-glow" aria-hidden="true"></div>
+          <div class="app-window" id="app-preview">
+            <div class="window-bar">
+              <div class="window-controls" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <div class="window-title">Local DSH</div>
+              <div class="window-spacer"></div>
+            </div>
+
+            <div class="app-body">
+              <aside class="app-sidebar">
+                <div class="sidebar-brand">
+                  <span class="sidebar-mark">D</span>
+                  <span>Local DSH</span>
+                </div>
+                <button class="new-chat" type="button" tabindex="-1">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>
+                  <span data-i18n="newChat">新对话</span>
+                </button>
+                <p class="sidebar-label" data-i18n="recent">最近</p>
+                <div class="conversation active">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12v8H9l-3.5 2v-2H4v-8Z" /></svg>
+                  <span data-i18n="conversationOne">规划本地开发环境</span>
+                </div>
+                <div class="conversation">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12v8H9l-3.5 2v-2H4v-8Z" /></svg>
+                  <span data-i18n="conversationTwo">整理项目说明</span>
+                </div>
+                <div class="sidebar-footer">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3" /><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" /></svg>
+                  <span data-i18n="settings">设置</span>
+                </div>
+              </aside>
+
+              <div class="app-main">
+                <div class="app-toolbar">
+                  <div>
+                    <strong data-i18n="workspace">本地工作区</strong>
+                    <span data-i18n="privateSession">私人会话</span>
+                  </div>
+                  <div class="model-status">
+                    <span></span>
+                    <span>DeepSeek R1 · 7B</span>
+                  </div>
+                </div>
+
+                <div class="welcome-panel">
+                  <div class="welcome-mark">
+                    <svg viewBox="0 0 48 48" aria-hidden="true">
+                      <path d="M10 11h14c10 0 16 5 16 13s-6 13-17 13H10V11Zm10 9v9h4c4 0 6-1.5 6-4.6C30 21.5 28 20 24 20h-4Z" />
+                      <circle cx="38" cy="11" r="3" />
+                    </svg>
+                  </div>
+                  <div class="ready-label"><span></span><span data-i18n="modelReady">本地模型已就绪</span></div>
+                  <h2 data-i18n="welcomeTitle">今天想一起完成什么？</h2>
+                  <p data-i18n="welcomeDescription">在自己的电脑上，与 DeepSeek 安全、流畅地协作。</p>
+                  <div class="suggestions">
+                    <div class="suggestion">
+                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5h8v13H6zM8.5 7h3M8.5 10h3M8.5 13h2" /></svg>
+                      <span data-i18n="suggestionOne">分析一个项目</span>
+                    </div>
+                    <div class="suggestion">
+                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 6-4 4 4 4M12.5 6l4 4-4 4" /></svg>
+                      <span data-i18n="suggestionTwo">编写和解释代码</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="composer">
+                  <span data-i18n="composerPlaceholder">向 Local DSH 发送消息…</span>
+                  <div class="composer-tools">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>
+                    <span>DeepSeek R1 · Local</span>
+                    <span class="send-button">
+                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 11 5-5 5 5M10 6v9" /></svg>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

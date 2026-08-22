@@ -1,0 +1,122 @@
+# Local DSH Website Design System
+
+> Source of truth for the website. Page-specific files in `pages/` override this file when present.
+
+**Project:** Local DSH Website
+**Direction:** Quiet local-AI utility
+**Design dials:** Variance 4/10 · Motion 3/10 · Density 3/10
+
+## Product and layout
+
+- One-screen download landing page on ordinary desktop viewports.
+- Header contains only a GitHub link and the language switcher.
+- Left column: large Local DSH wordmark, community disclaimer, one short explanatory paragraph, the currently available macOS download, and three concise benefits.
+- Right column: one dominant product screenshot or faithful product preview.
+- Desktop composition uses a generous left safe area; the nonessential right edge of the product preview may extend beyond and be clipped by the viewport.
+- Narrow screens stack content vertically and may scroll rather than clipping content.
+- Only platforms with an available build are shown; currently this is macOS.
+
+## Color tokens
+
+| Role | Value |
+| --- | --- |
+| Background | `#070A10` |
+| Surface | `#0D121C` |
+| Raised surface | `#111827` |
+| Brand primary | `#6483ED` |
+| Brand highlight | `#AFC2FF` |
+| Foreground | `#F4F7FF` |
+| Muted text | `#A8B2C4` |
+| Subtle text | `#6F7B90` |
+| Border | `rgba(166, 184, 225, 0.14)` |
+| Strong border | `rgba(167, 190, 255, 0.30)` |
+| Success/local state | `#75D5AC` |
+
+Use cool blue/indigo mesh gradients for spatial depth. A fine grid, sparse two-depth star field, and localized glow may react gently to pointer position. Keep the stars dim enough that product content remains dominant. Do not introduce rainbow gradients.
+
+## Corner radius tokens
+
+| Token | Value | Usage |
+| --- | --- | --- |
+| `--radius-xs` | `5px` | Compact icon controls |
+| `--radius-sm` | `8px` | Small buttons, chips, and preview internals |
+| `--radius-md` | `10px` | Download buttons, header controls, composer, and popovers |
+| `--radius-lg` | `12px` | Main product preview window only |
+
+Circles are reserved for status dots, ambient fields, window controls, and the community disclaimer trigger. Do not use pill-shaped controls elsewhere.
+
+## Typography
+
+- Family: `Inter`, then platform UI sans-serif and CJK system fallbacks.
+- Hero: 50–74px desktop, 42–52px mobile; weight 700; gently tightened tracking around `-0.02em`, with a clearly preserved space between `Local` and `DSH`.
+- Apply a fully colored technology-blue-to-cyan gradient to `Local` (`#4D8DFF → #3EA9E7 → #36BFD1`); keep `DSH` in the primary foreground color so the local-first value is emphasized.
+- Body: 15–18px; regular weight; 1.65–1.72 line height.
+- Labels: 9–12px; medium/semibold; increased tracking only for short status labels.
+- Keep Chinese and English line lengths short enough to preserve the one-screen layout.
+
+## Components
+
+### Download buttons
+
+- Show only currently available platform builds; use one compact macOS button for now.
+- Use content-driven width with compact `8px 16px` padding; keep a minimum height of 50px for a comfortable target.
+- Each button uses a reversed white surface with dark text.
+- The label stays on one line: `下载 macOS 版`; do not add architecture or package-format explanations.
+- Button label size is 14px on desktop and 13px on small screens.
+- Hover lifts at most 2px without changing surrounding layout.
+- Always provide visible keyboard focus.
+
+### Product preview
+
+- Approximately 16:10 and larger than every other visual element.
+- On desktop, prioritize the left copy column and allow the preview's nonessential right edge to leave the viewport instead of compressing the copy.
+- Thin cool border, soft deep shadow, and one restrained blue halo.
+- Pointer tilt is limited to about 2 degrees and is disabled for reduced motion.
+- Replace the HTML mock with an accurate product screenshot when one is available.
+
+### Language switcher
+
+- Borderless globe icon control in the top-right corner; no persistent container background or visible label.
+- Clicking opens a compact menu containing `中文` and `English`, with a checkmark on the current language.
+- Minimum interactive height 44px and a descriptive accessible label.
+
+### Community disclaimer
+
+- A small, muted-gray circle-question icon button aligns inside the top edge of the Local DSH wordmark without rising above it.
+- Hover, keyboard focus, and click reveal the same disclosure.
+- The control exposes `aria-expanded`, has a visible focus ring, and closes with Escape.
+- Show body copy only, without a title: “Local DSH 是由社区独立维护的开源项目，非 DeepSeek 官方产品，与 DeepSeek 无隶属或背书关系。”
+- Use a roughly 400px desktop disclosure width so the Chinese copy stays close to two lines; constrain it to the viewport on small screens.
+
+## Motion
+
+- Hero copy: fade and move upward by 12px over about 650ms.
+- Product preview: fade and move upward by 16px over about 780ms.
+- Hover/focus transitions: 150–220ms.
+- Pointer movement softly shifts the background grid, local glow, and ambient color fields.
+- Sparse near and far star layers drift slowly at different speeds to suggest quiet interstellar travel.
+- No scroll choreography, autoplay, particles, typing effects, or pulsing CTAs.
+- Under `prefers-reduced-motion`, render all elements in their final static state.
+
+## Responsive behavior
+
+- Check widths at 375px, 600px, 980px, 1220px, and 1440px.
+- Desktop uses the single-viewport two-column composition.
+- At 980px and below, use one column and allow natural vertical scrolling.
+- Never hide essential content to force an exact viewport fit.
+- Avoid horizontal overflow even when language, zoom level, or system text size changes.
+
+## Accessibility and quality bar
+
+- Normal text contrast is at least 4.5:1.
+- All meaningful controls have accessible names and visible focus states.
+- Decorative SVGs are hidden from the accessibility tree.
+- Do not use emoji as structural icons.
+- Interactive feedback must not cause layout jitter.
+
+## Avoid
+
+- Multi-section marketing pages and in-page navigation tabs.
+- Heavy glassmorphism, neon cyberpunk styling, dense or high-contrast star fields, and particle canvases.
+- Rainbow text, oversized glowing borders, scroll hijacking, and pinned sections.
+- Fake metrics, testimonials, or capabilities not present in the product.
