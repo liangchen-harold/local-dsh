@@ -7,7 +7,6 @@ export const styles = String.raw`
   gap: 16px;
 }
 .localDshModels__header,
-.localDshModels__serviceHead,
 .localDshModels__cardHead,
 .localDshModels__actions {
   display: flex;
@@ -15,7 +14,6 @@ export const styles = String.raw`
   gap: 10px;
 }
 .localDshModels__header,
-.localDshModels__serviceHead,
 .localDshModels__cardHead {
   justify-content: space-between;
 }

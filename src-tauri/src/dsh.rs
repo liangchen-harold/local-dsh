@@ -42,6 +42,9 @@ pub struct HostState {
     pub runtime: Mutex<Option<InstalledRuntime>>,
     pub dsh_child: Mutex<Option<Child>>,
     pub llama_child: Mutex<Option<Child>>,
+    pub llama_lifecycle: Mutex<()>,
+    pub llama_lease_lock: Mutex<Option<fs::File>>,
+    pub llama_owner_id: String,
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub download_progress: Mutex<HashMap<String, DownloadProgress>>,
     pub llama_status: Mutex<crate::models::LlamaStatus>,
@@ -55,6 +58,16 @@ impl Default for HostState {
             runtime: Mutex::new(None),
             dsh_child: Mutex::new(None),
             llama_child: Mutex::new(None),
+            llama_lifecycle: Mutex::new(()),
+            llama_lease_lock: Mutex::new(None),
+            llama_owner_id: format!(
+                "{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos()
+            ),
             downloads: Mutex::new(HashMap::new()),
             download_progress: Mutex::new(HashMap::new()),
             llama_status: Mutex::new(crate::models::LlamaStatus::stopped()),
@@ -86,7 +99,7 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         .runtime
         .lock()
         .expect("runtime state poisoned") = Some(runtime.clone());
-    if let Err(error) = crate::models::start_preferred_llama(app) {
+    if let Err(error) = crate::models::ensure_preferred_llama(app) {
         crate::models::publish_startup_failure(app, error.to_string());
     }
     ensure_desktop_profile(&runtime)?;
@@ -494,16 +507,8 @@ fn set_status(app: &AppHandle, status: DshStatus) {
 
 pub fn stop_all(app: &AppHandle) {
     stop_dsh(app);
+    crate::models::shutdown_llama(app);
     let state = app.state::<HostState>();
-    if let Some(mut child) = state
-        .llama_child
-        .lock()
-        .expect("llama child state poisoned")
-        .take()
-    {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
     if let Some(bridge) = state
         .control_bridge
         .lock()

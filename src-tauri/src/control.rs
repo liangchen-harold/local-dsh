@@ -161,14 +161,13 @@ fn dispatch(
             models::cancel_model_download(app, &body.model_id);
             Ok((200, serde_json::json!({ "ok": true })))
         }
-        ("POST", "/v1/llama/start") => {
+        ("POST", "/v1/llama/ensure") => {
             let body: ModelRequest = read_json(request)?;
             Ok((
                 200,
-                serde_json::to_value(models::start_llama(app, &body.model_id)?)?,
+                serde_json::to_value(models::ensure_llama(app, &body.model_id)?)?,
             ))
         }
-        ("POST", "/v1/llama/stop") => Ok((200, serde_json::to_value(models::stop_llama(app))?)),
         _ => Ok((404, serde_json::json!({ "error": "not found" }))),
     }
 }

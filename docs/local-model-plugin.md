@@ -19,7 +19,7 @@ DSH React Client
                       └─ llama-server 进程与健康检查
 ```
 
-- Client 插件注册 DSH `settings.section`，分别显示模型下载与 SHA-256 校验进度，以及启动和停止状态。
+- Client 插件注册 DSH `settings.section`，显示模型下载与 SHA-256 校验进度，以及当前使用状态。
 - Host 插件只开放固定的 model ID 操作，把同源请求转给桌面壳的 loopback 控制桥。
 - Rust 是本机能力的唯一所有者；浏览器不能传入下载 URL、目标路径、可执行文件或任意参数。
 - 控制桥和 llama.cpp 每次应用启动分别使用随机端口和独立的 256-bit token。地址与 token 只注入
@@ -53,8 +53,7 @@ bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子
 | GET | `/api/local-models/state` | 返回 catalog、安装/下载进度和 llama.cpp 状态 |
 | POST | `/api/local-models/download` | 按固定 model ID 开始或续传下载 |
 | POST | `/api/local-models/download/cancel` | 取消指定下载 |
-| POST | `/api/local-models/llama/start` | 校验模型、启动服务并切换 DSH 默认模型 |
-| POST | `/api/local-models/llama/stop` | 停止桌面端创建的 llama.cpp 服务 |
+| POST | `/api/local-models/llama/ensure` | 确保指定 model ID 正在运行；相同模型复用，不同模型自动切换 |
 
 启动成功后，Host 插件把 loopback endpoint 和内部 `LOCAL_DSH_LLAMA_API_KEY` 凭据引用写入 DSH
 `llm-pi-ai` 的 `local-llama` provider，并通过 `agentDefaultModel` 保存选中的 alias。对应的随机值只在

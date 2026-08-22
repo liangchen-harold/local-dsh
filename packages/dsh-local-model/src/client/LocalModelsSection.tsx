@@ -102,11 +102,7 @@ export function LocalModelsSection(): JSX.Element {
     </header>
 
     <section className="localDshModels__service" aria-live="polite">
-      <div className="localDshModels__serviceHead">
-        <h3>Local DSH 服务</h3>
-        {(state?.llama.state === 'ready' || state?.llama.state === 'starting') &&
-          <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act('stop', '/llama/stop') }}>停止</button>}
-      </div>
+      <h3>Local DSH 服务</h3>
       <p className="localDshModels__meta">{state === null ? '正在读取状态…' : serviceText(state.llama)}</p>
     </section>
 
@@ -115,10 +111,11 @@ export function LocalModelsSection(): JSX.Element {
     <ul className="localDshModels__list">
       {(state?.models ?? []).map((model) => {
         const isRunning = runningId === model.id && state?.llama.state === 'ready'
+        const isStarting = runningId === model.id && state?.llama.state === 'starting'
         return <li className="localDshModels__card" key={model.id}>
           <div className="localDshModels__cardHead">
             <h3>{model.label}</h3>
-            <span className="localDshModels__badge">{isRunning ? '运行中' : model.installed ? '已安装' : bytes(model.totalSize)}</span>
+            <span className="localDshModels__badge">{isRunning ? '使用中' : isStarting ? '启动中' : model.installed ? '已安装' : bytes(model.totalSize)}</span>
           </div>
           <p className="localDshModels__muted">{model.description}</p>
           {model.downloading && model.progress !== undefined && <div className="localDshModels__progressGroup">
@@ -128,10 +125,10 @@ export function LocalModelsSection(): JSX.Element {
           <div className="localDshModels__actions">
             <span className="localDshModels__meta" aria-live="polite">{progressText(model)}</span>
             {model.installed
-              ? <button disabled={busy || isRunning} onClick={() => { void act(`start:${model.id}`, '/llama/start', model.id) }}>{isRunning ? '运行中' : '启动并使用'}</button>
+              ? <button disabled={busy || isRunning} onClick={() => { void act(`ensure:${model.id}`, '/llama/ensure', model.id) }}>{isRunning ? '使用中' : isStarting ? '启动中' : '切换使用'}</button>
               : model.downloading
                 ? <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act(`cancel:${model.id}`, '/download/cancel', model.id) }}>取消</button>
-                : <button disabled={pending !== null} onClick={() => { void act(`download:${model.id}`, '/download', model.id) }}>下载并启动</button>}
+                : <button disabled={pending !== null} onClick={() => { void act(`download:${model.id}`, '/download', model.id) }}>下载</button>}
           </div>
         </li>
       })}

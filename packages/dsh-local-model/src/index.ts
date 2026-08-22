@@ -189,11 +189,6 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     return
   }
 
-  if (url.pathname === `${API_ROOT}/llama/stop`) {
-    forward(res, await callBridge('/v1/llama/stop', 'POST'))
-    return
-  }
-
   const body = await readJson(req)
   const modelId = modelIdFrom(body)
   if (url.pathname === `${API_ROOT}/download`) {
@@ -204,8 +199,8 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     forward(res, await callBridge('/v1/models/download/cancel', 'POST', { modelId }))
     return
   }
-  if (url.pathname === `${API_ROOT}/llama/start`) {
-    const reply = await callBridge('/v1/llama/start', 'POST', { modelId })
+  if (url.pathname === `${API_ROOT}/llama/ensure`) {
+    const reply = await callBridge('/v1/llama/ensure', 'POST', { modelId })
     const status = readyStatus(reply)
     await activateModel(ctx, status)
     forward(res, reply)
