@@ -70,7 +70,7 @@ function readyStatus(reply) {
     throw new Error(`llama-server start failed with HTTP ${reply.status}`);
   }
   const status = JSON.parse(reply.body);
-  if (status.state !== "ready" || status.endpoint === void 0 || status.modelAlias === void 0 || status.modelLabel === void 0) {
+  if (status.state !== "ready" || status.endpoint === void 0 || status.modelAlias === void 0 || status.modelLabel === void 0 || !Number.isSafeInteger(status.contextWindow) || status.contextWindow <= 0) {
     throw new Error(status.message ?? "llama-server did not become ready");
   }
   const endpoint = new URL(status.endpoint);
@@ -82,6 +82,7 @@ function readyStatus(reply) {
 async function activateModel(ctx, status) {
   const endpoint = status.endpoint;
   const model = status.modelAlias;
+  const contextWindow = status.contextWindow;
   const apiKey = process.env[LOCAL_API_KEY_ENV];
   if (apiKey === void 0 || apiKey.length === 0) {
     throw new Error("Local llama.cpp credential is unavailable");
@@ -105,7 +106,7 @@ async function activateModel(ctx, status) {
       models: [{
         id: model,
         name: status.modelLabel,
-        contextWindow: 32768,
+        contextWindow,
         maxTokens: 8192,
         input: ["text", "image"]
       }]

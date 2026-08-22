@@ -596,15 +596,19 @@ llama-server
 --alias <model-alias>
 --host 127.0.0.1
 --port <managed-port>
---ctx-size 32768
+--fit on
 ```
+
+不传 `--ctx-size`，让 llama.cpp 从 GGUF 元数据读取模型原生上下文长度；`--fit on` 在设备内存
+不足时自动降低实际长度。服务就绪后，Host 从 `/props` 的
+`default_generation_settings.n_ctx` 读取最终生效值并交给 DSH，不能在 provider 中另写固定值。
 
 生命周期要求：
 
 1. 启动前校验 `installation.json` 和模型文件；
 2. 默认只监听 loopback，不提供 `0.0.0.0` 开关；
 3. stdout/stderr 写入桌面应用日志目录的 `llama-server.log`；
-4. 在限定时间内轮询 `/props`，多模态模型必须确认 vision modality 已启用；
+4. 在限定时间内轮询 `/props`，多模态模型必须确认 vision modality 已启用，并读取实际上下文长度；
 5. 模型切换前停止旧服务；
 6. 进程异常退出后更新状态并保留日志；
 7. 桌面应用退出时无条件清理它创建的 `llama-server` 进程树。

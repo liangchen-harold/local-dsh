@@ -61,6 +61,11 @@ bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子
 本轮进程环境中存在，同时通过 llama.cpp 标准的 `LLAMA_API_KEY` 环境变量启用认证；安装记录只描述
 GGUF 文件，不承担 provider 配置职责。
 
+上下文长度也不写死在 catalog 或插件中。Rust Host 不传 `--ctx-size`，由 llama.cpp 读取 GGUF 的
+原生上下文元数据，并启用 `--fit on` 按设备可用内存自动适配；服务就绪后再从 `/props` 读取实际
+生效的 `n_ctx`，作为 DSH provider 的 `contextWindow`。因此 DSH 的会话限制始终和当前 llama.cpp
+实例一致，而不是模型理论值或固定的 32K。
+
 ## 构建与验证
 
 ```sh

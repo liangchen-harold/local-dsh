@@ -24,6 +24,7 @@ interface LlamaStatus {
   modelId?: string
   modelLabel?: string
   endpoint?: string
+  contextWindow?: number
   message?: string
 }
 
@@ -57,7 +58,12 @@ async function request<T>(path: string, body?: object): Promise<T> {
 }
 
 function serviceText(status: LlamaStatus): string {
-  if (status.state === 'ready') return `${status.modelLabel ?? status.modelId ?? '模型'} 已启动：${status.endpoint ?? ''}`
+  if (status.state === 'ready') {
+    const context = status.contextWindow === undefined
+      ? ''
+      : ` · ${(status.contextWindow / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 })}K 上下文`
+    return `${status.modelLabel ?? status.modelId ?? '模型'} 已启动${context}：${status.endpoint ?? ''}`
+  }
   if (status.state === 'starting') return `正在加载 ${status.modelLabel ?? status.modelId ?? '模型'}…`
   if (status.state === 'failed') return status.message ?? 'llama-server 启动失败'
   return '未启动；启动模型后会自动设为 DSH 新会话的默认模型。'

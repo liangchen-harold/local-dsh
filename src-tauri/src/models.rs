@@ -103,6 +103,7 @@ pub struct LlamaStatus {
     pub model_alias: Option<String>,
     pub model_label: Option<String>,
     pub endpoint: Option<String>,
+    pub context_window: Option<u64>,
     pub message: Option<String>,
 }
 
@@ -114,6 +115,7 @@ impl LlamaStatus {
             model_alias: None,
             model_label: None,
             endpoint: None,
+            context_window: None,
             message: None,
         }
     }
@@ -564,8 +566,9 @@ fn start_llama_inner(
         .arg("127.0.0.1")
         .arg("--port")
         .arg(port.to_string())
-        .arg("--ctx-size")
-        .arg("32768")
+        // Keep ctx-size unset so llama.cpp starts from the GGUF value; fit may lower it.
+        .arg("--fit")
+        .arg("on")
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
@@ -584,6 +587,7 @@ fn start_llama_inner(
         model_alias: Some(model.alias.clone()),
         model_label: Some(model.label.clone()),
         endpoint: None,
+        context_window: None,
         message: None,
     };
     *state.llama_status.lock().expect("llama status poisoned") = starting.clone();
@@ -610,7 +614,7 @@ fn start_llama_inner(
         if exited {
             break;
         }
-        let vision_ready = client
+        let ready_context_window = client
             .get(format!("{endpoint}/props"))
             .bearer_auth(&api_key)
             .send()
@@ -618,18 +622,24 @@ fn start_llama_inner(
             .filter(|response| response.status().is_success())
             .and_then(|response| response.json::<serde_json::Value>().ok())
             .and_then(|props| {
-                props
+                let vision_ready = props
                     .pointer("/modalities/vision")
                     .and_then(serde_json::Value::as_bool)
-            })
-            == Some(true);
-        if vision_ready {
+                    == Some(true);
+                let context_window = props
+                    .pointer("/default_generation_settings/n_ctx")
+                    .and_then(serde_json::Value::as_u64)
+                    .filter(|value| *value > 0);
+                if vision_ready { context_window } else { None }
+            });
+        if let Some(context_window) = ready_context_window {
             let ready = LlamaStatus {
                 state: "ready".into(),
                 model_id: Some(model.id.clone()),
                 model_alias: Some(model.alias.clone()),
                 model_label: Some(model.label.clone()),
                 endpoint: Some(endpoint),
+                context_window: Some(context_window),
                 message: None,
             };
             *state.llama_status.lock().expect("llama status poisoned") = ready.clone();
@@ -645,6 +655,7 @@ fn start_llama_inner(
         model_alias: Some(model.alias),
         model_label: Some(model.label),
         endpoint: None,
+        context_window: None,
         message: Some(format!(
             "llama-server 未能在 60 秒内启动；日志：{}",
             log_path.display()

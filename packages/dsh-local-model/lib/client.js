@@ -55,7 +55,10 @@ window.__ModuleLoader__.load({
       return value;
     }
     function serviceText(status) {
-      if (status.state === "ready") return `${status.modelLabel ?? status.modelId ?? "\u6A21\u578B"} \u5DF2\u542F\u52A8\uFF1A${status.endpoint ?? ""}`;
+      if (status.state === "ready") {
+        const context = status.contextWindow === void 0 ? "" : ` \xB7 ${(status.contextWindow / 1024).toLocaleString(void 0, { maximumFractionDigits: 0 })}K \u4E0A\u4E0B\u6587`;
+        return `${status.modelLabel ?? status.modelId ?? "\u6A21\u578B"} \u5DF2\u542F\u52A8${context}\uFF1A${status.endpoint ?? ""}`;
+      }
       if (status.state === "starting") return `\u6B63\u5728\u52A0\u8F7D ${status.modelLabel ?? status.modelId ?? "\u6A21\u578B"}\u2026`;
       if (status.state === "failed") return status.message ?? "llama-server \u542F\u52A8\u5931\u8D25";
       return "\u672A\u542F\u52A8\uFF1B\u542F\u52A8\u6A21\u578B\u540E\u4F1A\u81EA\u52A8\u8BBE\u4E3A DSH \u65B0\u4F1A\u8BDD\u7684\u9ED8\u8BA4\u6A21\u578B\u3002";

@@ -17,6 +17,7 @@ interface LlamaStatus {
   modelAlias?: string
   modelLabel?: string
   endpoint?: string
+  contextWindow?: number
   message?: string
 }
 
@@ -101,7 +102,9 @@ function readyStatus(reply: BridgeReply): LlamaStatus {
     status.state !== 'ready' ||
     status.endpoint === undefined ||
     status.modelAlias === undefined ||
-    status.modelLabel === undefined
+    status.modelLabel === undefined ||
+    !Number.isSafeInteger(status.contextWindow) ||
+    (status.contextWindow as number) <= 0
   ) {
     throw new Error(status.message ?? 'llama-server did not become ready')
   }
@@ -115,6 +118,7 @@ function readyStatus(reply: BridgeReply): LlamaStatus {
 async function activateModel(ctx: Context, status: LlamaStatus): Promise<void> {
   const endpoint = status.endpoint as string
   const model = status.modelAlias as string
+  const contextWindow = status.contextWindow as number
   const apiKey = process.env[LOCAL_API_KEY_ENV]
   if (apiKey === undefined || apiKey.length === 0) {
     throw new Error('Local llama.cpp credential is unavailable')
@@ -138,7 +142,7 @@ async function activateModel(ctx: Context, status: LlamaStatus): Promise<void> {
       models: [{
         id: model,
         name: status.modelLabel,
-        contextWindow: 32768,
+        contextWindow,
         maxTokens: 8192,
         input: ['text', 'image'],
       }],
