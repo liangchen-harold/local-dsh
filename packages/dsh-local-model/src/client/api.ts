@@ -1,0 +1,46 @@
+export interface DownloadProgress {
+  state: string
+  fileRole?: string
+  receivedBytes: number
+  totalBytes: number
+  message?: string
+}
+
+export interface ModelStatus {
+  id: string
+  label: string
+  description: string
+  alias: string
+  installed: boolean
+  downloading: boolean
+  totalSize: number
+  progress?: DownloadProgress
+}
+
+export interface LlamaStatus {
+  state: string
+  modelId?: string
+  modelLabel?: string
+  endpoint?: string
+  contextWindow?: number
+  message?: string
+}
+
+export interface LocalModelState {
+  models: ModelStatus[]
+  llama: LlamaStatus
+  providerReady: boolean
+}
+
+const API = '/api/local-models'
+
+export async function request<T>(path: string, body?: object): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const value = await response.json() as T & { error?: string }
+  if (!response.ok) throw new Error(value.error ?? `HTTP ${response.status}`)
+  return value
+}

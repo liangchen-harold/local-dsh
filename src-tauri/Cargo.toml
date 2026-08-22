@@ -1,5 +1,5 @@
 [package]
-name = "local-dsh-desktop"
+name = "local-dsh-app"
 version = "0.1.0"
 description = "Portable desktop host for DeepSeek Harness"
 edition = "2024"

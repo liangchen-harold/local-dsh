@@ -88,6 +88,13 @@ struct ModelInstallation {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ModelSelection {
+    schema_version: u32,
+    model_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct InstalledFile {
     role: String,
     file_name: String,
@@ -179,30 +186,40 @@ pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> 
             .lock()
             .expect("download state poisoned")
             .remove(&model.id);
-        let progress = match result {
-            Ok(()) => DownloadProgress {
-                model_id: model.id,
-                state: "completed".into(),
-                file_role: None,
-                received_bytes: model.files.iter().map(|file| file.size).sum(),
-                total_bytes: model.files.iter().map(|file| file.size).sum(),
-                message: None,
-            },
-            Err(error) => DownloadProgress {
-                model_id: model.id,
-                state: if cancel.load(Ordering::Relaxed) {
-                    "cancelled"
-                } else {
-                    "failed"
+        match result {
+            Ok(()) => {
+                publish_download_progress(
+                    &app,
+                    DownloadProgress {
+                        model_id: model.id.clone(),
+                        state: "completed".into(),
+                        file_role: None,
+                        received_bytes: model.files.iter().map(|file| file.size).sum(),
+                        total_bytes: model.files.iter().map(|file| file.size).sum(),
+                        message: None,
+                    },
+                );
+                if let Err(error) = start_llama(&app, &model.id) {
+                    publish_llama_failure(&app, Some(&model), error.to_string());
                 }
-                .into(),
-                file_role: None,
-                received_bytes: 0,
-                total_bytes: model.files.iter().map(|file| file.size).sum(),
-                message: Some(error.to_string()),
-            },
-        };
-        publish_download_progress(&app, progress);
+            }
+            Err(error) => publish_download_progress(
+                &app,
+                DownloadProgress {
+                    model_id: model.id.clone(),
+                    state: if cancel.load(Ordering::Relaxed) {
+                        "cancelled"
+                    } else {
+                        "failed"
+                    }
+                    .into(),
+                    file_role: None,
+                    received_bytes: 0,
+                    total_bytes: model.files.iter().map(|file| file.size).sum(),
+                    message: Some(error.to_string()),
+                },
+            ),
+        }
     });
     Ok(())
 }
@@ -229,6 +246,28 @@ pub fn llama_status(app: &AppHandle) -> LlamaStatus {
 
 pub fn start_llama(app: &AppHandle, model_id: &str) -> AppResult<LlamaStatus> {
     start_llama_inner(app, model_id, 0)
+}
+
+pub fn start_preferred_llama(app: &AppHandle) -> AppResult<Option<LlamaStatus>> {
+    let home = dsh_home()?;
+    let catalog = catalog()?;
+    let selected = read_model_selection(&home).and_then(|selection| {
+        catalog
+            .models
+            .iter()
+            .find(|model| model.id == selection.model_id && installation_valid(&home, model))
+    });
+    let model = selected.or_else(|| {
+        catalog
+            .models
+            .iter()
+            .find(|model| installation_valid(&home, model))
+    });
+    model.map(|model| start_llama(app, &model.id)).transpose()
+}
+
+pub fn publish_startup_failure(app: &AppHandle, message: String) {
+    publish_llama_failure(app, None, message);
 }
 
 pub fn stop_llama(app: &AppHandle) -> LlamaStatus {
@@ -281,6 +320,38 @@ pub(crate) fn dsh_home() -> AppResult<PathBuf> {
 
 fn model_dir(home: &Path, id: &str) -> PathBuf {
     home.join("models").join(id)
+}
+
+fn selection_path(home: &Path) -> PathBuf {
+    home.join("models").join("local-dsh-selection.json")
+}
+
+fn read_model_selection(home: &Path) -> Option<ModelSelection> {
+    let data = fs::read(selection_path(home)).ok()?;
+    let selection = serde_json::from_slice::<ModelSelection>(&data).ok()?;
+    (selection.schema_version == 1).then_some(selection)
+}
+
+fn write_model_selection(home: &Path, model_id: &str) -> AppResult<()> {
+    let models = home.join("models");
+    fs::create_dir_all(&models)
+        .map_err(|error| AppError::io("create model selection directory", &models, error))?;
+    let path = selection_path(home);
+    let temporary = models.join(format!(".local-dsh-selection-{}.part", std::process::id()));
+    let selection = ModelSelection {
+        schema_version: 1,
+        model_id: model_id.to_owned(),
+    };
+    fs::write(&temporary, serde_json::to_vec_pretty(&selection)?)
+        .map_err(|error| AppError::io("write model selection", &temporary, error))?;
+    #[cfg(windows)]
+    if path.exists() {
+        fs::remove_file(&path)
+            .map_err(|error| AppError::io("replace model selection", &path, error))?;
+    }
+    fs::rename(&temporary, &path)
+        .map_err(|error| AppError::io("install model selection", &path, error))?;
+    Ok(())
 }
 
 fn installation_valid(home: &Path, model: &ModelDefinition) -> bool {
@@ -505,6 +576,7 @@ fn start_llama_inner(
             model.label
         )));
     }
+    write_model_selection(&home, &model.id)?;
     stop_llama_inner(app);
     let state = app.state::<HostState>();
     let runtime = state
@@ -664,6 +736,23 @@ fn start_llama_inner(
     *state.llama_status.lock().expect("llama status poisoned") = failed.clone();
     let _ = app.emit("llama-status", &failed);
     Ok(failed)
+}
+
+fn publish_llama_failure(app: &AppHandle, model: Option<&ModelDefinition>, message: String) {
+    let failed = LlamaStatus {
+        state: "failed".into(),
+        model_id: model.map(|value| value.id.clone()),
+        model_alias: model.map(|value| value.alias.clone()),
+        model_label: model.map(|value| value.label.clone()),
+        endpoint: None,
+        context_window: None,
+        message: Some(message),
+    };
+    *app.state::<HostState>()
+        .llama_status
+        .lock()
+        .expect("llama status poisoned") = failed.clone();
+    let _ = app.emit("llama-status", &failed);
 }
 
 fn stop_llama_inner(app: &AppHandle) {

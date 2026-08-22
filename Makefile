@@ -11,6 +11,12 @@ ifeq ($(findstring win32-,$(TARGET_PLATFORM)),win32-)
 NODE := $(TOOLS_DIR)/node/node.exe
 endif
 RUN := $(NODE) scripts/run.mjs --target $(TARGET_PLATFORM)
+TAURI_BUILD_ARGS := --no-bundle
+ifneq ($(findstring darwin-,$(TARGET_PLATFORM)),)
+TAURI_BUILD_ARGS := --bundles app,dmg
+else ifneq ($(findstring linux-,$(TARGET_PLATFORM)),)
+TAURI_BUILD_ARGS := --bundles appimage
+endif
 TOOLS_STAMP := $(TOOLS_DIR)/.installed.json
 DEP_STAMP := $(BUILD_DIR)/stamps/$(TARGET_PLATFORM)/dep.json
 LLAMA_STAMP := $(BUILD_DIR)/llama/$(TARGET_PLATFORM)/.source.json
@@ -20,7 +26,7 @@ RUNTIME_ARCHIVE := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/local-dsh-runtime-$(T
 RUNTIME_OUTER_MANIFEST := $(RUNTIME_ARCHIVE).manifest.json
 PLUGIN_STAMP := $(BUILD_DIR)/stamps/$(TARGET_PLATFORM)/plugin.json
 
-.PHONY: help tools lock dep plugin llama-stage runtime-stage runtime-check runtime-pack runtime dev build dmg check clean clean-runtime clean-tools
+.PHONY: help tools lock dep plugin llama-stage runtime-stage runtime-check runtime-pack runtime dev build check clean clean-runtime clean-tools
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -73,12 +79,8 @@ check: runtime dep ## 执行前端、Rust 和 runtime smoke checks
 dev: runtime dep ## 启动 Tauri，并热更新本地模型插件的 Host/Client bundle
 	@$(RUN) dev
 
-build: runtime dep ## 构建嵌入 runtime 的 portable 原生程序，不生成安装器
-	@$(RUN) tauri build --no-bundle
-
-dmg: runtime dep ## 在 macOS 构建嵌入 runtime 的 .app 和 .dmg
-	@if [[ "$(TARGET_PLATFORM)" != darwin-* ]]; then echo "make dmg 只能在 macOS runner 上执行" >&2; exit 1; fi
-	@$(RUN) tauri build --bundles app,dmg
+build: runtime dep ## 构建当前平台的标准分发产物
+	@$(RUN) tauri build $(TAURI_BUILD_ARGS)
 
 clean-runtime: ## 仅删除当前平台生成的 runtime
 	@bash scripts/clean.sh "$(CURDIR)" "$(TARGET_PLATFORM)" runtime

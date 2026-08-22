@@ -80,6 +80,13 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         .map_err(|error| AppError::Message(format!("resolve app local data directory: {error}")))?;
     let runtime = crate::runtime::install(&app_data)?;
     let bridge = crate::control::ensure_started(app)?;
+    *app.state::<HostState>()
+        .runtime
+        .lock()
+        .expect("runtime state poisoned") = Some(runtime.clone());
+    if let Err(error) = crate::models::start_preferred_llama(app) {
+        crate::models::publish_startup_failure(app, error.to_string());
+    }
     ensure_desktop_profile(&runtime)?;
     set_status(app, DshStatus::new("starting", None));
 
@@ -131,7 +138,6 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         .map_err(|error| AppError::io("start DSH", &node, error))?;
 
     let state = app.state::<HostState>();
-    *state.runtime.lock().expect("runtime state poisoned") = Some(runtime);
     *state.dsh_child.lock().expect("DSH child state poisoned") = Some(child);
 
     let url = format!("http://127.0.0.1:{port}");

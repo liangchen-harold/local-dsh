@@ -1,6 +1,7 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 
+import { LocalModelOnboarding } from './LocalModelOnboarding.tsx'
 import { LocalModelsSection } from './LocalModelsSection.tsx'
 import { styles } from './styles.ts'
 
@@ -20,6 +21,12 @@ export function apply(ctx: ClientContext): void {
     name: 'settings.section',
     id: 'local-models',
     order: 20,
-    label: () => '本地模型',
+    label: () => 'Local DSH',
   }, LocalModelsSection))
+
+  ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
+    name: 'settings.onboarding',
+    id: 'local-model-setup',
+    order: -50,
+  }, LocalModelOnboarding))
 }

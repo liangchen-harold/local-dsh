@@ -26,6 +26,11 @@ interface BridgeReply {
   body: string
 }
 
+interface BridgeState {
+  models: unknown[]
+  llama: LlamaStatus
+}
+
 export const name = 'local-dsh-models'
 export const inject = ['webServer', 'settings', 'agentDefaultModel']
 
@@ -95,7 +100,7 @@ function forward(res: ServerResponse, reply: BridgeReply): void {
 
 function readyStatus(reply: BridgeReply): LlamaStatus {
   if (reply.status < 200 || reply.status >= 300) {
-    throw new Error(`llama-server start failed with HTTP ${reply.status}`)
+    throw new Error(`Local DSH 服务启动失败：HTTP ${reply.status}`)
   }
   const status = JSON.parse(reply.body) as LlamaStatus
   if (
@@ -106,11 +111,11 @@ function readyStatus(reply: BridgeReply): LlamaStatus {
     !Number.isSafeInteger(status.contextWindow) ||
     (status.contextWindow as number) <= 0
   ) {
-    throw new Error(status.message ?? 'llama-server did not become ready')
+    throw new Error(status.message ?? 'Local DSH 服务未就绪')
   }
   const endpoint = new URL(status.endpoint)
   if (endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1') {
-    throw new Error('llama-server returned a non-loopback endpoint')
+    throw new Error('Local DSH 服务使用了非本地网络地址')
   }
   return status
 }
@@ -121,40 +126,61 @@ async function activateModel(ctx: Context, status: LlamaStatus): Promise<void> {
   const contextWindow = status.contextWindow as number
   const apiKey = process.env[LOCAL_API_KEY_ENV]
   if (apiKey === undefined || apiKey.length === 0) {
-    throw new Error('Local llama.cpp credential is unavailable')
+    throw new Error('Local DSH 服务凭据不可用')
   }
-  const probe = await fetch(`${endpoint}/v1/models`, {
-    headers: { authorization: `Bearer ${apiKey}` },
-    signal: AbortSignal.timeout(5_000),
-  })
-  if (!probe.ok) {
-    throw new Error(`Local llama.cpp credential probe failed with HTTP ${probe.status}`)
+  const provider = {
+    displayName: 'Local DSH 服务',
+    apiKeyEnv: LOCAL_API_KEY_ENV,
+    api: 'openai-completions',
+    baseURL: `${endpoint}/v1`,
+    defaultInput: ['text', 'image'],
+    models: [{
+      id: model,
+      name: status.modelLabel,
+      contextWindow,
+      maxTokens: 8192,
+      input: ['text', 'image'],
+    }],
   }
-  await ctx.settings.mutate(LLM_SETTINGS, [{
-    op: 'set',
-    path: ['providers', PROVIDER_ID],
-    value: {
-      displayName: 'Local llama.cpp',
-      apiKeyEnv: LOCAL_API_KEY_ENV,
-      api: 'openai-completions',
-      baseURL: `${endpoint}/v1`,
-      defaultInput: ['text', 'image'],
-      models: [{
-        id: model,
-        name: status.modelLabel,
-        contextWindow,
-        maxTokens: 8192,
-        input: ['text', 'image'],
-      }],
-    },
-  }])
-  await ctx.agentDefaultModel.saveSelection({ provider: PROVIDER_ID, model })
+  const settings = ctx.settings.get(LLM_SETTINGS) as { providers?: Record<string, unknown> } | undefined
+  if (JSON.stringify(settings?.providers?.[PROVIDER_ID]) !== JSON.stringify(provider)) {
+    const probe = await fetch(`${endpoint}/v1/models`, {
+      headers: { authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(5_000),
+    })
+    if (!probe.ok) {
+      throw new Error(`Local DSH 服务凭据验证失败：HTTP ${probe.status}`)
+    }
+    await ctx.settings.mutate(LLM_SETTINGS, [{
+      op: 'set',
+      path: ['providers', PROVIDER_ID],
+      value: provider,
+    }])
+  }
+  const selection = ctx.agentDefaultModel.currentSelection()
+  if (selection.provider !== PROVIDER_ID || selection.model !== model) {
+    await ctx.agentDefaultModel.saveSelection({ provider: PROVIDER_ID, model })
+  }
+}
+
+async function synchronizeState(ctx: Context, reply: BridgeReply): Promise<BridgeReply> {
+  if (reply.status < 200 || reply.status >= 300) return reply
+  const state = JSON.parse(reply.body) as BridgeState
+  let providerReady = false
+  if (state.llama.state === 'ready') {
+    await activateModel(ctx, readyStatus({ status: 200, body: JSON.stringify(state.llama) }))
+    providerReady = true
+  }
+  return {
+    status: reply.status,
+    body: JSON.stringify({ ...state, providerReady }),
+  }
 }
 
 async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://local-dsh.invalid')
   if (req.method === 'GET' && url.pathname === `${API_ROOT}/state`) {
-    forward(res, await callBridge('/v1/state', 'GET'))
+    forward(res, await synchronizeState(ctx, await callBridge('/v1/state', 'GET')))
     return
   }
 
@@ -190,6 +216,9 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
 
 export function apply(ctx: Context): void {
   bridgeConfig()
+  void callBridge('/v1/state', 'GET')
+    .then((reply) => synchronizeState(ctx, reply))
+    .catch((error: unknown) => { ctx.logger.error(error) })
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: API_ROOT,

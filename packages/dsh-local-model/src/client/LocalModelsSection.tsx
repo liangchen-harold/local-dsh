@@ -1,39 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-interface DownloadProgress {
-  state: string
-  fileRole?: string
-  receivedBytes: number
-  totalBytes: number
-  message?: string
-}
-
-interface ModelStatus {
-  id: string
-  label: string
-  description: string
-  alias: string
-  installed: boolean
-  downloading: boolean
-  totalSize: number
-  progress?: DownloadProgress
-}
-
-interface LlamaStatus {
-  state: string
-  modelId?: string
-  modelLabel?: string
-  endpoint?: string
-  contextWindow?: number
-  message?: string
-}
-
-interface LocalModelState {
-  models: ModelStatus[]
-  llama: LlamaStatus
-}
-
-const API = '/api/local-models'
+import { type LlamaStatus, type LocalModelState, type ModelStatus, request } from './api.ts'
 
 function bytes(value: number): string {
   const units = ['B', 'KiB', 'MiB', 'GiB']
@@ -46,17 +13,6 @@ function bytes(value: number): string {
   return `${amount.toFixed(unit > 1 ? 1 : 0)} ${units[unit]}`
 }
 
-async function request<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch(`${API}${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const value = await response.json() as T & { error?: string }
-  if (!response.ok) throw new Error(value.error ?? `HTTP ${response.status}`)
-  return value
-}
-
 function serviceText(status: LlamaStatus): string {
   if (status.state === 'ready') {
     const context = status.contextWindow === undefined
@@ -65,7 +21,7 @@ function serviceText(status: LlamaStatus): string {
     return `${status.modelLabel ?? status.modelId ?? '模型'} 已启动${context}：${status.endpoint ?? ''}`
   }
   if (status.state === 'starting') return `正在加载 ${status.modelLabel ?? status.modelId ?? '模型'}…`
-  if (status.state === 'failed') return status.message ?? 'llama-server 启动失败'
+  if (status.state === 'failed') return status.message ?? 'Local DSH 服务启动失败'
   return '未启动；启动模型后会自动设为 DSH 新会话的默认模型。'
 }
 
@@ -123,15 +79,15 @@ export function LocalModelsSection(): JSX.Element {
   return <section className="localDshModels">
     <header className="localDshModels__header">
       <div>
-        <h2>本地模型</h2>
-        <p className="localDshModels__muted">模型保存在标准 DSH Home 的 models/ 中，由内置 llama.cpp 运行。</p>
+        <h2>Local DSH</h2>
+        <p className="localDshModels__muted">模型保存在标准 DSH Home 的 models/ 中，由 Local DSH 服务管理并运行。</p>
       </div>
       <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void load() }}>刷新</button>
     </header>
 
     <section className="localDshModels__service" aria-live="polite">
       <div className="localDshModels__serviceHead">
-        <h3>llama.cpp 服务</h3>
+        <h3>Local DSH 服务</h3>
         {(state?.llama.state === 'ready' || state?.llama.state === 'starting') &&
           <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act('stop', '/llama/stop') }}>停止</button>}
       </div>
@@ -159,7 +115,7 @@ export function LocalModelsSection(): JSX.Element {
               ? <button disabled={busy || isRunning} onClick={() => { void act(`start:${model.id}`, '/llama/start', model.id) }}>{isRunning ? '运行中' : '启动并使用'}</button>
               : model.downloading
                 ? <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act(`cancel:${model.id}`, '/download/cancel', model.id) }}>取消</button>
-                : <button disabled={pending !== null} onClick={() => { void act(`download:${model.id}`, '/download', model.id) }}>下载</button>}
+                : <button disabled={pending !== null} onClick={() => { void act(`download:${model.id}`, '/download', model.id) }}>下载并启动</button>}
           </div>
         </li>
       })}
