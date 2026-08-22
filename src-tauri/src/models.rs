@@ -24,6 +24,7 @@ use crate::{
 };
 
 const CATALOG_JSON: &str = include_str!(env!("DSH_MODEL_CATALOG_PATH"));
+const DOWNLOAD_USER_AGENT: &str = concat!("Local-DSH/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -313,6 +314,7 @@ fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool)
     fs::create_dir_all(&partials)
         .map_err(|error| AppError::io("create model download directory", &partials, error))?;
     let client = Client::builder()
+        .user_agent(DOWNLOAD_USER_AGENT)
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(12 * 60 * 60))
         .build()?;
