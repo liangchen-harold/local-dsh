@@ -1,6 +1,5 @@
 :root {
   color: #f4f7ff;
-  background: #070a10;
   font-family: Inter, "SF Pro Display", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -26,18 +25,23 @@
 
 html {
   min-width: 320px;
-  background: var(--background);
+  overflow-x: clip;
+  background:
+    radial-gradient(circle at 82% 14%, rgba(52, 78, 165, 0.2), transparent 34rem),
+    radial-gradient(circle at 12% 86%, rgba(29, 91, 153, 0.13), transparent 31rem),
+    linear-gradient(128deg, #070a12 0%, #091120 48%, #080d19 72%, #0b1224 100%);
+  background-attachment: fixed;
+  background-color: var(--background);
+  background-repeat: no-repeat;
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100svh;
+  overflow-x: clip;
   color: var(--text);
-  background:
-    radial-gradient(circle at 82% 14%, rgba(52, 78, 165, 0.2), transparent 34rem),
-    radial-gradient(circle at 12% 86%, rgba(29, 91, 153, 0.13), transparent 31rem),
-    linear-gradient(128deg, #070a12 0%, #091120 48%, #080d19 72%, #0b1224 100%);
+  background: transparent;
 }
 
 button,
@@ -72,11 +76,11 @@ svg {
   isolation: isolate;
   width: 100%;
   min-height: 100svh;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .page-shell::before {
-  position: absolute;
+  position: fixed;
   z-index: -1;
   inset: 0;
   content: "";
@@ -91,7 +95,7 @@ svg {
 }
 
 .page-shell::after {
-  position: absolute;
+  position: fixed;
   z-index: -5;
   inset: -20%;
   content: "";
@@ -128,8 +132,9 @@ svg {
   position: fixed;
   z-index: -6;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
   opacity: 0;
   pointer-events: none;
   mix-blend-mode: screen;
@@ -160,7 +165,7 @@ svg {
 }
 
 .space-field {
-  position: absolute;
+  position: fixed;
   z-index: -3;
   inset: -8%;
   overflow: hidden;
@@ -247,7 +252,7 @@ svg {
 }
 
 .ambient {
-  position: absolute;
+  position: fixed;
   z-index: -4;
   border-radius: 999px;
   opacity: 0.86;
@@ -408,13 +413,13 @@ svg {
 
 .hero {
   width: 100%;
-  height: calc(100svh - clamp(72px, 9svh, 92px));
+  height: auto;
   margin: 0;
   display: grid;
-  grid-template-columns: minmax(430px, 520px) minmax(600px, 1fr);
+  grid-template-columns: minmax(360px, 520px) minmax(0, 1fr);
   gap: clamp(24px, 3vw, 60px);
   align-items: center;
-  min-height: 0;
+  min-height: calc(100svh - clamp(72px, 9svh, 92px));
   padding-left: var(--page-gutter);
   padding-right: 0;
   padding-bottom: clamp(34px, 6svh, 70px);
@@ -1071,46 +1076,42 @@ h1 span {
   to { background-position: 123px 181px, 273px 241px; }
 }
 
-@media (max-width: 1220px) {
-  .hero {
-    grid-template-columns: minmax(360px, 470px) minmax(480px, 1fr);
-    gap: 24px;
-  }
-
-  h1 {
-    font-size: clamp(50px, 4.6vw, 64px);
-  }
-}
-
 @media (max-width: 980px) {
   .page-shell {
-    overflow: visible;
+    touch-action: pan-y;
   }
 
   .site-header {
-    width: min(100% - 40px, 780px);
-    padding-inline: 0;
+    width: 100%;
+    height: 68px;
+    padding-inline: 20px;
   }
 
   .hero {
-    width: min(100% - 40px, 780px);
+    width: 100%;
     height: auto;
-    margin-inline: auto;
-    grid-template-columns: 1fr;
-    gap: 46px;
-    padding-left: 0;
-    padding-right: 0;
-    padding: 64px 0 80px;
+    margin: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    align-content: start;
+    align-items: start;
+    padding: clamp(30px, 6vw, 60px) 20px 24px;
   }
 
   .hero-copy {
-    max-width: 650px;
-    margin-inline: auto;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
     text-align: center;
+  }
+
+  h1 {
+    font-size: clamp(42px, 8vw, 58px);
   }
 
   .hero-description {
     margin-inline: auto;
+    word-break: normal;
   }
 
   .download-group,
@@ -1129,30 +1130,7 @@ h1 span {
   }
 
   .app-window {
-    width: min(100%, 780px);
-  }
-}
-
-@media (max-width: 600px) {
-  .galaxy-photo {
-    opacity: 0.28;
-  }
-
-  .shader-background.is-ready {
-    opacity: 0.72;
-  }
-
-  .space-field {
-    opacity: 0.72;
-  }
-
-  .star-flare-one {
-    left: 72%;
-  }
-
-  .site-header {
-    width: calc(100% - 40px);
-    height: 68px;
+    width: 100%;
   }
 
   .github-link {
@@ -1165,16 +1143,6 @@ h1 span {
     width: 42px;
     min-width: 42px;
     min-height: 42px;
-  }
-
-  .hero {
-    width: calc(100% - 40px);
-    gap: 22px;
-    padding: 30px 0 16px;
-  }
-
-  h1 {
-    font-size: clamp(42px, 11.5vw, 52px);
   }
 
   .disclaimer {
@@ -1244,7 +1212,6 @@ h1 span {
     bottom: 16px;
     font-size: 12px;
   }
-
 }
 
 @media (min-width: 981px) and (max-height: 760px) {
@@ -1253,7 +1220,7 @@ h1 span {
   }
 
   .hero {
-    height: calc(100svh - 66px);
+    min-height: calc(100svh - 66px);
     padding-bottom: 28px;
   }
 
@@ -1273,8 +1240,12 @@ h1 span {
     margin-top: 18px;
   }
 
+  .visual-stage {
+    justify-items: start;
+  }
+
   .app-window {
-    width: min(92%, 820px);
+    width: min(100%, 1000px);
   }
 }
 

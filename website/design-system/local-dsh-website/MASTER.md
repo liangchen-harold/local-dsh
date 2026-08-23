@@ -8,12 +8,13 @@
 
 ## Product and layout
 
-- One-screen download landing page on ordinary desktop viewports.
+- One-screen download landing page when its content fits an ordinary desktop viewport; otherwise the document grows and scrolls naturally.
 - Header contains only a GitHub link and the language switcher.
 - Left column: large Local DSH wordmark, community disclaimer, one short explanatory paragraph, the currently available macOS download, and three concise benefits.
 - Right column: one dominant product screenshot or faithful product preview.
 - Desktop composition uses a generous left safe area; the nonessential right edge of the product preview may extend beyond and be clipped by the viewport.
-- Narrow screens stack content vertically and may scroll rather than clipping content.
+- Responsive layout has exactly two width modes: desktop uses two columns; at 980px and below, content stacks vertically and may scroll.
+- In the stacked mode, the header, hero, and product preview span the full viewport width with one consistent 20px inner gutter. Do not cap them inside a narrower centered container.
 - Only platforms with an available build are shown; currently this is macOS.
 
 ## Color tokens
@@ -70,6 +71,7 @@ Circles are reserved for status dots, ambient fields, window controls, and the c
 
 - Approximately 16:10 and larger than every other visual element.
 - On desktop, prioritize the left copy column and allow the preview's nonessential right edge to leave the viewport instead of compressing the copy.
+- On desktop viewports shorter than 760px, keep the preview left-aligned within its visual stage and up to 1000px wide; do not shrink and center it inside unused horizontal space.
 - Thin cool border, soft deep shadow, and one restrained blue halo.
 - Pointer tilt is limited to about 2 degrees and is disabled for reduced motion.
 - Replace the HTML mock with an accurate product screenshot when one is available.
@@ -95,6 +97,8 @@ Circles are reserved for status dots, ambient fields, window controls, and the c
 - Product preview: fade and move upward by 16px over about 780ms.
 - Hover/focus transitions: 150–220ms.
 - Pointer movement softly shifts the background grid, local glow, and ambient color fields.
+- Every galaxy, shader, grid, haze, and ambient-light layer is fixed to the viewport and independent of document scrolling; scrolling moves only the page content and must never reveal a decorative layer boundary.
+- Paint the fallback space gradient on the root canvas rather than the scrolling body, and clip only horizontal document overflow. Do not vertically clip fixed background layers through the content shell.
 - A native WebGL fragment shader samples the complete, horizontally mirrored NGC 4535 image and generates the visible star field from one shared lensed coordinate. The galaxy and every primary star therefore bend with the same direction, strength, and pointer response; the CSS image and stars exist only as a static fallback.
 - Keep lensing low-amplitude and radial. Do not add tangential swirl or independently drifting star layers; the pointer response should be noticeable only when watched deliberately, never strong enough to make the large galaxy appear to swim.
 - No scroll choreography, autoplay, particles, typing effects, or pulsing CTAs.
@@ -103,9 +107,14 @@ Circles are reserved for status dots, ambient fields, window controls, and the c
 
 ## Responsive behavior
 
-- Check widths at 375px, 600px, 980px, 1220px, and 1440px.
+- Check widths at 375px, 980px, and 1440px.
 - Desktop uses the single-viewport two-column composition.
-- At 980px and below, use one column and allow natural vertical scrolling.
+- Both width modes use viewport height only as a minimum. Never fix the document to one viewport or suppress vertical scrolling when content is taller than the viewport.
+- At 980px and below, use one full-width column with a 20px inner gutter and allow natural vertical scrolling.
+- Keep the stacked hero content-driven rather than viewport-height-driven, with a fixed 32px gap between the copy group and product preview.
+- In the stacked mode, decorative overflow may be clipped, but normal-flow content determines the document height and native vertical touch scrolling must reach the complete product preview.
+- Do not add additional phone, tablet, or intermediate desktop width breakpoints.
+- Keep background brightness consistent between the two modes; do not add a left-side reading mask or mobile-only veil.
 - Never hide essential content to force an exact viewport fit.
 - Avoid horizontal overflow even when language, zoom level, or system text size changes.
 

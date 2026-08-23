@@ -125,9 +125,8 @@ const FRAGMENT_SHADER_SOURCE = `
     color += cyan * rippleGlow * 0.035;
     color += cyan * pointerRipple * 0.012;
 
-    float leftReadingMask = mix(0.62, 1.0, smoothstep(-1.35, -0.12, originalPoint.x));
     float vignette = 1.0 - smoothstep(0.62, 2.05, length(originalPoint * vec2(0.72, 1.0)));
-    color *= leftReadingMask * (0.66 + 0.34 * vignette);
+    color *= 0.66 + 0.34 * vignette;
 
     float grain = (hash21(gl_FragCoord.xy + floor(u_time * 18.0)) - 0.5) * 0.007;
     color += grain;

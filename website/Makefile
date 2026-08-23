@@ -23,6 +23,7 @@ dev: ## 启动官网开发服务器
 
 build: ## 注入本地配置并构建官网
 	@"$(PNPM)" build
+	-(cd ops && make sync-website)
 
 preview: ## 预览官网构建产物
 	@"$(PNPM)" preview
