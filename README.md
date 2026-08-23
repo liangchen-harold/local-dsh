@@ -24,11 +24,34 @@ Local DSH brings the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-
 
 ## Highlights
 
-- Run local coding agents with DeepSeek Harness and llama.cpp.
+- Run fully locally with integrated on-device inference acceleration.
 - Download and switch models directly from the DSH settings interface.
 - Fall back from Hugging Face to ModelScope when the primary download is unavailable or too slow.
 - Keep models, sessions, and inference data in the standard DSH home on your machine.
-- Use the upstream DSH plugin ecosystem through the managed desktop profile.
+- Use upstream DSH and its plugin ecosystem.
+
+## Design Philosophy
+
+### Use the right technology for the right problem
+
+- No technology is inherently good or bad. It becomes valuable when applied to the right problem.
+- The same principle appears in economic exchange: one person may excel at farming, another at textiles, and another at scientific research. When people specialize and exchange what they produce, they achieve greater returns for the same total investment of time—a win-win outcome.
+
+### AI should adapt to people and problems—not the other way around
+
+- A language should not be chosen for every task simply because AI is especially capable with it. The problem should determine the right technology, and AI should adapt to that technology—which it already does remarkably well.
+
+### Humans make decisions; AI supports research and execution
+
+- High-quality decisions require broad research and deep thought. Research can draw on search engines or AI, but deep thinking still belongs to people.
+- Choices and decisions are what distinguish one person from another.
+- When the underlying choice or decision is wrong, hard work alone has little value. AI makes this especially clear.
+
+**Local DSH** is one practical expression of these ideas. Every choice in the project reflects human judgment. I make a deliberate effort to keep the codebase from becoming an AI-generated mess, and instead understand each problem efficiently and make each decision with care. For example:
+
+- Does the application need to bundle Chromium? No. Local DSH uses Tauri instead of Electron, reducing package size by about 30% while substantially improving startup speed.
+
+- What if the user already has Node.js and DSH installed? Local DSH ships isolated copies of both, preventing conflicts with the user's environment.
 
 ## Download
 
