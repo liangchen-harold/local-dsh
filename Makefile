@@ -12,8 +12,12 @@ NODE := $(TOOLS_DIR)/node/node.exe
 endif
 RUN := $(NODE) scripts/run.mjs --target $(TARGET_PLATFORM)
 TAURI_BUILD_ARGS := --no-bundle
+BUILD_RUNTIME_TARGET := runtime
+BUILD_RELEASE_CHECK_TARGET :=
 ifneq ($(findstring darwin-,$(TARGET_PLATFORM)),)
 TAURI_BUILD_ARGS := --bundles app,dmg
+BUILD_RUNTIME_TARGET := runtime-release
+BUILD_RELEASE_CHECK_TARGET := release-check
 else ifneq ($(findstring linux-,$(TARGET_PLATFORM)),)
 TAURI_BUILD_ARGS := --bundles appimage
 endif
@@ -26,7 +30,7 @@ RUNTIME_ARCHIVE := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/local-dsh-runtime-$(T
 RUNTIME_OUTER_MANIFEST := $(RUNTIME_ARCHIVE).manifest.json
 PLUGIN_STAMP := $(BUILD_DIR)/stamps/$(TARGET_PLATFORM)/plugin.json
 
-.PHONY: help tools lock dep plugin llama-stage runtime-stage runtime-check runtime-pack runtime dev build check clean clean-runtime clean-tools
+.PHONY: help tools lock dep plugin llama-stage runtime-stage runtime-check runtime-sign runtime-pack runtime-release runtime release-check dmg-notarize website-dmg dev build check clean clean-runtime clean-tools
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -66,6 +70,9 @@ runtime-check: $(RUNTIME_CHECK_STAMP) ## 对 payload 做入口、版本、链接
 $(RUNTIME_CHECK_STAMP): $(PAYLOAD_MANIFEST) scripts/run.mjs
 	@$(RUN) runtime-check
 
+runtime-sign: runtime-check ## 使用 Developer ID 逐项签名 macOS runtime 内的 Mach-O
+	@$(RUN) runtime-sign
+
 runtime-pack: $(RUNTIME_ARCHIVE) $(RUNTIME_OUTER_MANIFEST) ## 将 payload 归档并生成外层 manifest
 
 $(RUNTIME_ARCHIVE) $(RUNTIME_OUTER_MANIFEST): $(RUNTIME_CHECK_STAMP) scripts/run.mjs
@@ -73,14 +80,39 @@ $(RUNTIME_ARCHIVE) $(RUNTIME_OUTER_MANIFEST): $(RUNTIME_CHECK_STAMP) scripts/run
 
 runtime: runtime-pack ## 生成当前平台可嵌入 Tauri 的完整 runtime
 
+runtime-release: runtime-sign ## 签名并重新归档 macOS 分发 runtime
+	@$(RUN) runtime-pack
+
 check: runtime dep ## 执行前端、Rust 和 runtime smoke checks
 	@$(RUN) check
 
 dev: runtime dep ## 启动 Tauri，并热更新本地模型插件的 Host/Client bundle
 	@$(RUN) dev
 
-build: runtime dep ## 构建当前平台的标准分发产物
+release-check: ## 检查 macOS 签名和公证环境变量
+	@set -euo pipefail; \
+	require_value() { if [[ -z "$$2" ]]; then echo "Missing $$1 in Makefile.local" >&2; exit 1; fi; }; \
+	require_value APPLE_SIGNING_IDENTITY "$${APPLE_SIGNING_IDENTITY:-}"; \
+	require_value APPLE_API_ISSUER "$${APPLE_API_ISSUER:-}"; \
+	require_value APPLE_API_KEY "$${APPLE_API_KEY:-}"; \
+	require_value APPLE_API_KEY_PATH "$${APPLE_API_KEY_PATH:-}"; \
+	if [[ ! "$$APPLE_API_ISSUER" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$$ ]]; then \
+		echo "APPLE_API_ISSUER must be the UUID shown above the App Store Connect Team Keys table" >&2; exit 1; \
+	fi; \
+	if [[ ! -f "$$APPLE_API_KEY_PATH" ]]; then echo "APPLE_API_KEY_PATH is not a file: $$APPLE_API_KEY_PATH" >&2; exit 1; fi
+
+dmg-notarize: release-check ## 公证并 stapling 已生成的 macOS DMG
+	@$(RUN) dmg-notarize
+
+website-dmg: ## 将已公证 DMG 复制到网站静态资源目录
+	@$(RUN) website-dmg
+
+build: $(BUILD_RELEASE_CHECK_TARGET) $(BUILD_RUNTIME_TARGET) dep ## 构建当前平台的标准分发产物
 	@$(RUN) tauri build $(TAURI_BUILD_ARGS)
+ifneq ($(findstring darwin-,$(TARGET_PLATFORM)),)
+	@$(RUN) dmg-notarize
+	@$(RUN) website-dmg
+endif
 
 clean-runtime: ## 仅删除当前平台生成的 runtime
 	@bash scripts/clean.sh "$(CURDIR)" "$(TARGET_PLATFORM)" runtime

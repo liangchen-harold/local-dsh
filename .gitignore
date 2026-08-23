@@ -5,5 +5,6 @@ packages/dsh-local-model/lib/
 src-tauri/target/
 Makefile.local
 /website/ops/
+/website/public/assets/*.dmg
 *.log
 .DS_Store

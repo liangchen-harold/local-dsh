@@ -2,3 +2,11 @@
 # HTTP_PROXY := http://127.0.0.1:7890
 # HTTPS_PROXY := http://127.0.0.1:7890
 # TARGET_PLATFORM := darwin-arm64
+
+# macOS Developer ID 签名（仅放在 Makefile.local）
+# export APPLE_SIGNING_IDENTITY := Developer ID Application: Example Company (TEAMID)
+
+# macOS notarization：App Store Connect API Key，不要把值或 .p8 提交到 Git。
+# export APPLE_API_ISSUER := 00000000-0000-0000-0000-000000000000
+# export APPLE_API_KEY := ABCDE12345
+# export APPLE_API_KEY_PATH := /absolute/path/to/AuthKey_ABCDE12345.p8

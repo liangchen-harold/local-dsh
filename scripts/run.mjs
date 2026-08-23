@@ -7,6 +7,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readdir,
   readlink,
@@ -40,6 +41,8 @@ const payloadDir = join(runtimeBuildDir, 'payload');
 const llamaStageDir = join(buildDir, 'llama', target);
 const archivePath = join(runtimeBuildDir, `local-dsh-runtime-${target}.tar.gz`);
 const outerManifestPath = `${archivePath}.manifest.json`;
+const runtimeSignStamp = join(payloadDir, '.signed.json');
+const nodeEntitlementsPath = join(repo, 'src-tauri', 'entitlements', 'node-runtime.plist');
 const pluginDir = join(repo, 'packages', 'dsh-local-model');
 const pluginDevPatch = join(pluginDir, 'dev-hmr.patch.yml');
 const buildVersion = appBuildVersion();
@@ -97,7 +100,7 @@ async function exists(path) {
 
 async function run(bin, runArgs, options = {}) {
   const printable = [bin, ...runArgs].map((value) => value.includes(' ') ? JSON.stringify(value) : value).join(' ');
-  console.log(`> ${printable}`);
+  console.log(`> ${options.display ?? printable}`);
   return await new Promise((resolvePromise, reject) => {
     const child = spawn(bin, runArgs, {
       cwd: options.cwd ?? repo,
@@ -231,21 +234,55 @@ async function stageLlama() {
   const archive = join(buildDir, 'downloads', item.filename);
   const url = `https://github.com/ggml-org/llama.cpp/releases/download/${manifest.version}/${item.filename}`;
   await download(url, archive, item.sha256);
-  const partial = `${llamaStageDir}.partial-${process.pid}`;
-  await rm(partial, { recursive: true, force: true });
-  await mkdir(partial, { recursive: true });
-  await run('tar', ['-xf', archive, '-C', partial]);
+  const extracted = `${llamaStageDir}.extracted-${process.pid}`;
+  const staged = `${llamaStageDir}.partial-${process.pid}`;
+  await rm(extracted, { recursive: true, force: true });
+  await rm(staged, { recursive: true, force: true });
+  await mkdir(extracted, { recursive: true });
+  await run('tar', ['-xf', archive, '-C', extracted]);
   const serverName = target.startsWith('win32-') ? 'llama-server.exe' : 'llama-server';
-  const server = await findFile(partial, serverName);
+  const server = await findFile(extracted, serverName);
   if (!server) throw new Error(`${serverName} not found in ${item.filename}`);
   const root = dirname(server);
+  await mkdir(staged, { recursive: true });
+  let stagedFiles = 0;
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (!isLlamaServerRuntimeFile(entry.name, serverName)) continue;
+    await cp(join(root, entry.name), join(staged, entry.name), {
+      recursive: true,
+      dereference: false,
+      preserveTimestamps: true,
+      verbatimSymlinks: true,
+    });
+    stagedFiles += 1;
+  }
+  if (!await exists(join(staged, serverName))) throw new Error(`failed to stage ${serverName}`);
+  if (!target.startsWith('win32-')) await chmod(join(staged, serverName), 0o755);
   await rm(llamaStageDir, { recursive: true, force: true });
   await mkdir(dirname(llamaStageDir), { recursive: true });
-  await cp(root, llamaStageDir, { recursive: true, dereference: false, preserveTimestamps: true, verbatimSymlinks: true });
-  if (!target.startsWith('win32-')) await chmod(join(llamaStageDir, serverName), 0o755);
-  await rm(partial, { recursive: true, force: true });
+  await rename(staged, llamaStageDir);
+  await rm(extracted, { recursive: true, force: true });
   await writeFile(join(llamaStageDir, '.source.json'), `${JSON.stringify({ version: manifest.version, ...item }, null, 2)}\n`);
-  console.log(`llama.cpp ${manifest.version} staged for ${target}`);
+  console.log(`llama.cpp ${manifest.version} server runtime staged for ${target}: ${stagedFiles + 1} files`);
+}
+
+function isLlamaServerRuntimeFile(filename, serverName) {
+  if (filename === serverName || /^LICENSE(?:\.|$)/i.test(filename)) return true;
+  const lower = filename.toLowerCase();
+  const isLibrary = target.startsWith('darwin-')
+    ? lower.endsWith('.dylib')
+    : target.startsWith('linux-')
+      ? lower.endsWith('.so') || lower.includes('.so.')
+      : lower.endsWith('.dll');
+  if (!isLibrary) return false;
+  return lower.startsWith('libggml')
+    || lower.startsWith('ggml')
+    || lower.startsWith('libllama-server')
+    || lower.startsWith('llama-server')
+    || lower.startsWith('libllama-common')
+    || lower.startsWith('llama-common')
+    || /^(?:lib)?llama(?:\.|$)/.test(lower)
+    || /^(?:lib)?mtmd(?:\.|-)/.test(lower);
 }
 
 async function findFile(root, filename) {
@@ -296,6 +333,7 @@ async function stageRuntime() {
     join(partial, 'lib', 'node_modules'),
   );
   await cp(join(toolsDir, 'pnpm', 'node_modules', 'pnpm'), join(partial, 'lib', 'node_modules', 'pnpm'), { recursive: true, dereference: false, preserveTimestamps: true, force: true, verbatimSymlinks: true });
+  await pruneRuntimeDependencies(join(partial, 'lib', 'node_modules'));
   await cp(llamaStageDir, join(partial, 'tools', 'llama'), { recursive: true, dereference: false, preserveTimestamps: true, verbatimSymlinks: true });
   const pluginDestination = join(partial, 'lib', 'node_modules', '@local-dsh', 'dsh-local-model');
   await mkdir(pluginDestination, { recursive: true });
@@ -358,6 +396,7 @@ async function stageRuntime() {
     },
   };
   await writeFile(join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  await assertNativeArtifactsMatchTarget(partial);
 
   await rm(payloadDir, { recursive: true, force: true });
   await rename(partial, payloadDir);
@@ -397,6 +436,167 @@ async function rewriteInternalSymlinks(root, sourceRoot, destinationRoot) {
   });
 }
 
+async function pruneRuntimeDependencies(nodeModulesRoot) {
+  let removed = 0;
+  const nodePty = join(nodeModulesRoot, 'node-pty');
+  const nodePtyPrebuilds = join(nodePty, 'prebuilds');
+  if (await exists(nodePtyPrebuilds)) {
+    if (!await exists(join(nodePtyPrebuilds, target))) {
+      throw new Error(`node-pty has no prebuild for ${target}`);
+    }
+    for (const entry of await readdir(nodePtyPrebuilds, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === target) continue;
+      await rm(join(nodePtyPrebuilds, entry.name), { recursive: true, force: true });
+      removed += 1;
+    }
+  }
+  if (await exists(join(nodePty, 'third_party'))) {
+    await rm(join(nodePty, 'third_party'), { recursive: true, force: true });
+    removed += 1;
+  }
+
+  const pnpmRoot = join(nodeModulesRoot, 'pnpm');
+  const reflinkRoot = join(pnpmRoot, 'dist', 'node_modules', '@reflink');
+  const reflinkTarget = target.startsWith('win32-')
+    ? `reflink-win32-${target.slice('win32-'.length)}-msvc`
+    : target.startsWith('linux-')
+      ? `reflink-linux-${target.slice('linux-'.length)}-gnu`
+      : `reflink-${target}`;
+  if (await exists(reflinkRoot)) {
+    for (const entry of await readdir(reflinkRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === 'reflink' || entry.name === reflinkTarget) continue;
+      await rm(join(reflinkRoot, entry.name), { recursive: true, force: true });
+      removed += 1;
+    }
+  }
+  if (!target.startsWith('win32-')) {
+    for (const vendorDir of [
+      join(pnpmRoot, 'artifacts', 'exe', 'dist', 'vendor'),
+      join(pnpmRoot, 'dist', 'vendor'),
+    ]) {
+      if (!await exists(vendorDir)) continue;
+      for (const entry of await readdir(vendorDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !/^fastlist-.*\.exe$/i.test(entry.name)) continue;
+        await rm(join(vendorDir, entry.name), { force: true });
+        removed += 1;
+      }
+    }
+  }
+  console.log(`Runtime native dependencies pruned for ${target}: ${removed} foreign platform entries removed`);
+}
+
+async function nativeBinaryPlatform(path) {
+  const handle = await open(path, 'r');
+  try {
+    const header = Buffer.alloc(4096);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    if (bytesRead >= 4 && header[0] === 0x7f && header[1] === 0x45 && header[2] === 0x4c && header[3] === 0x46) return 'linux';
+    if (bytesRead >= 2 && header[0] === 0x4d && header[1] === 0x5a) return 'win32';
+    if (bytesRead >= 4) {
+      const magic = header.subarray(0, 4).toString('hex');
+      if (['feedface', 'cefaedfe', 'feedfacf', 'cffaedfe', 'cafebabe', 'bebafeca', 'cafebabf', 'bfbafeca'].includes(magic)) return 'darwin';
+    }
+    return undefined;
+  } finally {
+    await handle.close();
+  }
+}
+
+async function assertNativeArtifactsMatchTarget(root) {
+  const expected = target.split('-')[0];
+  const foreign = [];
+  await walk(root, async (path, entry) => {
+    if (!entry.isFile()) return;
+    const info = await stat(path);
+    const likelyNative = (info.mode & 0o111) !== 0
+      || /\.(?:node|dylib|so(?:\.[\d.]+)?|dll|exe)$/i.test(entry.name);
+    if (!likelyNative || info.size < 4) return;
+    const actual = await nativeBinaryPlatform(path);
+    if (actual && actual !== expected) foreign.push(`${relative(root, path)} (${actual})`);
+  });
+  if (foreign.length > 0) {
+    throw new Error(`runtime for ${target} contains foreign native binaries:\n${foreign.join('\n')}`);
+  }
+}
+
+async function nativeBinaries(root, platform) {
+  const binaries = [];
+  await walk(root, async (path, entry) => {
+    if (!entry.isFile()) return;
+    const info = await stat(path);
+    const likelyNative = (info.mode & 0o111) !== 0
+      || /\.(?:node|dylib|so(?:\.[\d.]+)?|dll|exe)$/i.test(entry.name);
+    if (!likelyNative || info.size < 4) return;
+    if (await nativeBinaryPlatform(path) === platform) binaries.push(path);
+  });
+  return binaries.sort((left, right) => left.localeCompare(right));
+}
+
+async function signRuntime() {
+  if (!target.startsWith('darwin-')) throw new Error(`runtime signing is only supported for macOS, received ${target}`);
+  const identity = process.env.APPLE_SIGNING_IDENTITY?.trim();
+  if (!identity) throw new Error('APPLE_SIGNING_IDENTITY is required for macOS distribution builds');
+  if (!await exists(nodeEntitlementsPath)) throw new Error(`Node entitlements are missing: ${nodeEntitlementsPath}`);
+
+  const manifestPath = join(payloadDir, 'manifest.json');
+  const manifest = await json(manifestPath);
+  const node = join(payloadDir, manifest.entries.node);
+  const binaries = await nativeBinaries(payloadDir, 'darwin');
+  if (!binaries.includes(node)) throw new Error(`runtime Node executable is not a Mach-O file: ${node}`);
+
+  // Sign nested code explicitly. Node is last because it hosts the native addons above.
+  binaries.sort((left, right) => Number(left === node) - Number(right === node) || left.localeCompare(right));
+  for (const binary of binaries) {
+    const signArgs = ['--force', '--options', 'runtime', '--timestamp', '--sign', identity];
+    if (binary === node) signArgs.push('--entitlements', nodeEntitlementsPath);
+    signArgs.push(binary);
+    await run('codesign', signArgs);
+    await run('codesign', ['--verify', '--strict', '--verbose=2', binary]);
+  }
+
+  const nodeEntitlements = await run('codesign', ['--display', '--entitlements', ':-', node], { capture: true });
+  if (`${nodeEntitlements.stdout}\n${nodeEntitlements.stderr}`.includes('com.apple.security.get-task-allow')) {
+    throw new Error('distribution Node signature unexpectedly contains com.apple.security.get-task-allow');
+  }
+
+  const unsignedRuntimeId = manifest.unsignedRuntimeId ?? manifest.runtimeId;
+  const identityHash = createHash('sha256').update(identity).digest('hex').slice(0, 12);
+  const entitlementsHash = await hashFile(nodeEntitlementsPath);
+  const signatureProfileHash = createHash('sha256')
+    .update(identity)
+    .update('\0')
+    .update(entitlementsHash)
+    .digest('hex')
+    .slice(0, 12);
+  const signedAt = new Date().toISOString();
+  manifest.unsignedRuntimeId = unsignedRuntimeId;
+  manifest.runtimeId = `${unsignedRuntimeId}-signed-${signatureProfileHash}`;
+  manifest.signing = {
+    platform: 'darwin',
+    identityHash,
+    entitlementsHash,
+    signatureProfileHash,
+    hardenedRuntime: true,
+    binaryCount: binaries.length,
+  };
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const checkMarker = join(payloadDir, '.checked.json');
+  if (await exists(checkMarker)) {
+    const marker = await json(checkMarker);
+    await writeFile(checkMarker, `${JSON.stringify({ ...marker, runtimeId: manifest.runtimeId, signedAt }, null, 2)}\n`);
+  }
+  await writeFile(runtimeSignStamp, `${JSON.stringify({
+    runtimeId: manifest.runtimeId,
+    identityHash,
+    entitlementsHash,
+    signatureProfileHash,
+    signedAt,
+    binaries: binaries.map((path) => relative(payloadDir, path)),
+  }, null, 2)}\n`);
+  console.log(`Runtime signed for distribution: ${binaries.length} Mach-O files`);
+}
+
 async function checkRuntime() {
   const manifest = await json(join(payloadDir, 'manifest.json'));
   for (const [name, entry] of Object.entries(manifest.entries)) {
@@ -416,6 +616,7 @@ async function checkRuntime() {
       bytes += (await stat(path)).size;
     }
   });
+  await assertNativeArtifactsMatchTarget(payloadDir);
   const node = join(payloadDir, manifest.entries.node);
   const dsh = join(payloadDir, manifest.entries.dsh);
   const llama = join(payloadDir, manifest.entries.llamaServer);
@@ -497,6 +698,61 @@ async function tauri() {
   await run(nodeBin, [pnpmCli, 'exec', 'tauri', subcommand, ...args], { cwd: repo, env: embeddedEnv() });
 }
 
+async function builtDmgPath() {
+  const tauriConfig = await json(join(repo, 'src-tauri', 'tauri.conf.json'));
+  const bundleArch = target.endsWith('-arm64') ? 'aarch64' : target.endsWith('-x64') ? 'x64' : target.slice(target.lastIndexOf('-') + 1);
+  return {
+    bundleArch,
+    path: join(
+      repo,
+      'src-tauri',
+      'target',
+      'release',
+      'bundle',
+      'dmg',
+      `${tauriConfig.productName}_${tauriConfig.version}_${bundleArch}.dmg`,
+    ),
+  };
+}
+
+async function notarizeDmg() {
+  if (!target.startsWith('darwin-')) throw new Error(`DMG notarization is only supported for macOS, received ${target}`);
+  const issuer = process.env.APPLE_API_ISSUER?.trim();
+  const keyId = process.env.APPLE_API_KEY?.trim();
+  const keyPath = process.env.APPLE_API_KEY_PATH?.trim();
+  if (!issuer || !keyId || !keyPath) throw new Error('APPLE_API_ISSUER, APPLE_API_KEY, and APPLE_API_KEY_PATH are required');
+
+  const { path: dmg } = await builtDmgPath();
+  if (!await exists(dmg)) throw new Error(`built DMG is missing: ${dmg}`);
+
+  await run('xcrun', [
+    'notarytool',
+    'submit',
+    dmg,
+    '--issuer', issuer,
+    '--key-id', keyId,
+    '--key', keyPath,
+    '--wait',
+  ], { display: `xcrun notarytool submit ${JSON.stringify(dmg)} --issuer [redacted] --key-id [redacted] --key [redacted] --wait` });
+  await run('xcrun', ['stapler', 'staple', dmg]);
+  await run('xcrun', ['stapler', 'validate', dmg]);
+  await run('codesign', ['--verify', '--strict', '--verbose=2', dmg]);
+  await run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', dmg]);
+  console.log(`DMG notarized and stapled: ${dmg}`);
+}
+
+async function copyWebsiteDmg() {
+  if (!target.startsWith('darwin-')) throw new Error(`website DMG publishing is only supported for macOS, received ${target}`);
+  const { bundleArch, path: source } = await builtDmgPath();
+  if (!await exists(source)) throw new Error(`built DMG is missing: ${source}`);
+  await run('xcrun', ['stapler', 'validate', source]);
+  await run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', source]);
+  const destination = join(repo, 'website', 'public', 'assets', `local-dsh_${bundleArch}.dmg`);
+  await mkdir(dirname(destination), { recursive: true });
+  await cp(source, destination, { preserveTimestamps: true });
+  console.log(`Website DMG updated: ${destination}`);
+}
+
 async function dev() {
   const watcher = watchPlugin();
   console.log('Watching the local-model plugin; successful builds will hot-reload the managed DSH profile.');
@@ -540,10 +796,13 @@ const commands = {
   'llama-stage': stageLlama,
   'runtime-stage': stageRuntime,
   'runtime-check': checkRuntime,
+  'runtime-sign': signRuntime,
   'runtime-pack': packRuntime,
   check,
   dev,
   tauri,
+  'dmg-notarize': notarizeDmg,
+  'website-dmg': copyWebsiteDmg,
   'clean-runtime': () => clean('runtime'),
   'clean-tools': () => clean('tools'),
   clean: () => clean('all'),
