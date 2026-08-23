@@ -63,6 +63,8 @@ Circles are reserved for status dots, ambient fields, window controls, and the c
 ### Download buttons
 
 - Show only currently available platform builds; use one compact macOS button for now.
+- The macOS button links directly to `/assets/local-dsh-macos.dmg`; replace that file when publishing a new package without changing the stable download URL.
+- Track download clicks as the Umami `file-download` event with `file` and `platform` properties. Track the header repository link as `outbound-link` with GitHub destination and repository properties.
 - Use content-driven width with compact `8px 16px` padding; keep a minimum height of 50px for a comfortable target.
 - Each button uses a reversed white surface with dark text.
 - The label stays on one line: `下载 macOS 版`; do not add architecture or package-format explanations.

@@ -9,7 +9,6 @@ const languageToggle = document.querySelector('#language-toggle');
 const languagePicker = document.querySelector('.language-picker');
 const languageOptionsPanel = document.querySelector('#language-options');
 const languageOptions = [...document.querySelectorAll('.language-option')];
-const toast = document.querySelector('#toast');
 const descriptionMeta = document.querySelector('meta[name="description"]');
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const disclaimer = document.querySelector('.disclaimer');
@@ -128,17 +127,6 @@ document.addEventListener('keydown', (event) => {
     setDisclaimerOpen(false);
     disclaimerTrigger.focus();
   }
-});
-
-let toastTimer;
-document.querySelectorAll('.download-button').forEach((button) => {
-  button.addEventListener('click', (event) => {
-    event.preventDefault();
-    window.clearTimeout(toastTimer);
-    toast.textContent = translations[locale].downloadPending;
-    toast.classList.add('is-visible');
-    toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 2800);
-  });
 });
 
 const preview = document.querySelector('#app-preview');

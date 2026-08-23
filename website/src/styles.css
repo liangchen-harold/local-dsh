@@ -1030,30 +1030,6 @@ h1 span {
   background: #4e6dcc;
 }
 
-.toast {
-  position: fixed;
-  z-index: 20;
-  bottom: 24px;
-  left: 50%;
-  max-width: min(90vw, 460px);
-  padding: 12px 16px;
-  border: 1px solid rgba(153, 175, 232, 0.2);
-  border-radius: var(--radius-md);
-  color: #d9e2f2;
-  background: rgba(16, 22, 33, 0.94);
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.35);
-  font-size: 13px;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, 12px);
-  transition: opacity 180ms ease, transform 180ms ease;
-}
-
-.toast.is-visible {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-
 :focus-visible {
   outline: 2px solid #9eb2ff;
   outline-offset: 3px;
@@ -1216,10 +1192,6 @@ h1 span {
     margin-inline: 0;
   }
 
-  .toast {
-    bottom: 16px;
-    font-size: 12px;
-  }
 }
 
 @media (min-width: 981px) and (max-height: 760px) {

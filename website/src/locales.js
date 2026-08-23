@@ -23,7 +23,6 @@ export const translations = {
     previewLabel: 'Local DSH 产品界面预览',
     screenshot: '/assets/screenshot-cn-ns.png',
     languageMenuLabel: '选择语言',
-    downloadPending: '下载文件还未接入，这一版先确认视觉方向。',
     keywords: [
       'Local DSH',
       'DeepSeek Harness',
@@ -78,7 +77,6 @@ export const translations = {
     previewLabel: 'Local DSH product interface preview',
     screenshot: '/assets/screenshot-en-ns.png',
     languageMenuLabel: 'Select language',
-    downloadPending: 'Download files are not connected yet. This build is for visual review.',
     keywords: [
       'Local DSH',
       'DeepSeek Harness',
