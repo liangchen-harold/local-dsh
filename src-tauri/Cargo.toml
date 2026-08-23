@@ -2,6 +2,7 @@
 name = "local-dsh-app"
 version = "0.1.0"
 description = "Portable desktop host for DeepSeek Harness"
+license = "Apache-2.0"
 edition = "2024"
 rust-version = "1.85"
 

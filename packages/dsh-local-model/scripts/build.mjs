@@ -4,8 +4,14 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repository = resolve(root, '..', '..')
 const lib = resolve(root, 'lib')
 const checkOnly = process.argv.includes('--check')
+
+const [localDshLicenseText, localDshNoticeText] = await Promise.all([
+  readFile(resolve(repository, 'LICENSE'), 'utf8'),
+  readFile(resolve(repository, 'NOTICE'), 'utf8'),
+])
 
 await mkdir(lib, { recursive: true })
 
@@ -29,6 +35,10 @@ const client = await build({
   platform: 'browser',
   target: ['chrome120', 'safari17'],
   external: ['react', 'react/jsx-runtime', '@deepseek-ai/*'],
+  define: {
+    __LOCAL_DSH_LICENSE_TEXT__: JSON.stringify(localDshLicenseText),
+    __LOCAL_DSH_NOTICE_TEXT__: JSON.stringify(localDshNoticeText),
+  },
   write: false,
   sourcemap: false,
   logLevel: 'info',

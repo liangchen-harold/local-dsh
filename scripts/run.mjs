@@ -302,6 +302,11 @@ async function stageRuntime() {
   await cp(join(pluginDir, 'package.json'), join(pluginDestination, 'package.json'));
   await cp(join(pluginDir, 'cordis.patch.yml'), join(pluginDestination, 'cordis.patch.yml'));
   await cp(join(pluginDir, 'lib'), join(pluginDestination, 'lib'), { recursive: true });
+  await cp(join(repo, 'LICENSE'), join(pluginDestination, 'LICENSE'));
+  await cp(join(repo, 'NOTICE'), join(pluginDestination, 'NOTICE'));
+  await cp(join(repo, 'LICENSE'), join(partial, 'licenses', 'LOCAL-DSH-LICENSE'));
+  await cp(join(repo, 'NOTICE'), join(partial, 'licenses', 'LOCAL-DSH-NOTICE'));
+  await cp(join(repo, 'THIRD_PARTY_NOTICES.md'), join(partial, 'licenses', 'THIRD_PARTY_NOTICES.md'));
   const nodeLicense = join(toolsDir, 'node', 'LICENSE');
   if (await exists(nodeLicense)) await cp(nodeLicense, join(partial, 'licenses', 'NODE-LICENSE'));
 
@@ -319,6 +324,9 @@ async function stageRuntime() {
   }
   const pluginFiles = await filesUnder(pluginDir, (path) => !path.includes(`${sep}node_modules${sep}`));
   const inputFiles = [
+    join(repo, 'LICENSE'),
+    join(repo, 'NOTICE'),
+    join(repo, 'THIRD_PARTY_NOTICES.md'),
     join(repo, 'runtime', 'package.json'),
     join(repo, 'runtime', 'pnpm-lock.yaml'),
     join(repo, 'runtime', 'pnpm-workspace.yaml'),

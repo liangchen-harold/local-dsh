@@ -48,7 +48,7 @@ $(DEP_STAMP): $(TOOLS_STAMP) package.json pnpm-workspace.yaml packages/dsh-local
 
 plugin: $(PLUGIN_STAMP) ## 构建 DSH Host + React Client 插件
 
-$(PLUGIN_STAMP): $(DEP_STAMP) packages/dsh-local-model/package.json packages/dsh-local-model/cordis.patch.yml packages/dsh-local-model/tsconfig.json $(shell find packages/dsh-local-model/src packages/dsh-local-model/scripts -type f)
+$(PLUGIN_STAMP): $(DEP_STAMP) LICENSE NOTICE packages/dsh-local-model/package.json packages/dsh-local-model/cordis.patch.yml packages/dsh-local-model/tsconfig.json $(shell find packages/dsh-local-model/src packages/dsh-local-model/scripts -type f)
 	@$(RUN) plugin-build
 
 llama-stage: $(LLAMA_STAMP) ## 下载、校验并 staging 当前平台 llama.cpp
@@ -58,7 +58,7 @@ $(LLAMA_STAMP): $(TOOLS_STAMP) runtime/llama-checksums.json scripts/run.mjs
 
 runtime-stage: $(PAYLOAD_MANIFEST) ## 安装 DSH 并组装可搬运 runtime payload
 
-$(PAYLOAD_MANIFEST): $(DEP_STAMP) $(PLUGIN_STAMP) $(LLAMA_STAMP) runtime/package.json runtime/pnpm-lock.yaml runtime/pnpm-workspace.yaml runtime/node-checksums.json scripts/run.mjs
+$(PAYLOAD_MANIFEST): $(DEP_STAMP) $(PLUGIN_STAMP) $(LLAMA_STAMP) runtime/package.json runtime/pnpm-lock.yaml runtime/pnpm-workspace.yaml runtime/node-checksums.json LICENSE NOTICE THIRD_PARTY_NOTICES.md scripts/run.mjs
 	@$(RUN) runtime-stage
 
 runtime-check: $(RUNTIME_CHECK_STAMP) ## 对 payload 做入口、版本、链接和动态库检查
