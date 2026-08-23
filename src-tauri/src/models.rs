@@ -1,13 +1,9 @@
 use std::{
     fs::{self, File, OpenOptions},
-    io::{ErrorKind, Read, Seek, SeekFrom, Write},
+    io::{ErrorKind, Read},
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
     thread,
     time::{Duration, Instant},
 };
@@ -18,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     dsh::HostState,
@@ -30,6 +28,8 @@ const DOWNLOAD_USER_AGENT: &str = concat!("Local-DSH/", env!("CARGO_PKG_VERSION"
 const LLAMA_LEASE_SCHEMA_VERSION: u32 = 1;
 const LLAMA_LOCK_WAIT: Duration = Duration::from_secs(5);
 const LLAMA_PROCESS_WAIT: Duration = Duration::from_secs(5);
+const PRIMARY_SPEED_WINDOW: Duration = Duration::from_secs(20);
+const PRIMARY_MIN_BYTES_PER_SECOND: u64 = 20 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,9 +73,56 @@ struct ModelFile {
     role: String,
     file_name: String,
     source_file_name: String,
-    url: String,
+    sources: ModelFileSources,
     size: u64,
     sha256: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelFileSources {
+    hugging_face: String,
+    model_scope: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DownloadSource {
+    HuggingFace,
+    ModelScope,
+}
+
+impl DownloadSource {
+    fn id(self) -> &'static str {
+        match self {
+            Self::HuggingFace => "hugging-face",
+            Self::ModelScope => "modelscope",
+        }
+    }
+
+    fn url(self, file: &ModelFile) -> &str {
+        match self {
+            Self::HuggingFace => &file.sources.hugging_face,
+            Self::ModelScope => &file.sources.model_scope,
+        }
+    }
+}
+
+#[derive(Debug)]
+enum DownloadAttemptError {
+    Cancelled,
+    Slow,
+    Source(AppError),
+    Local(AppError),
+}
+
+impl DownloadAttemptError {
+    fn into_app_error(self) -> AppError {
+        match self {
+            Self::Cancelled => AppError::Message("模型下载已取消".into()),
+            Self::Slow => AppError::Message("Hugging Face 下载速度过慢".into()),
+            Self::Source(error) | Self::Local(error) => error,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -99,6 +146,10 @@ pub struct DownloadProgress {
     downloaded_bytes: u64,
     verified_bytes: u64,
     total_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fallback_reason: Option<String>,
     message: Option<String>,
 }
 
@@ -183,7 +234,7 @@ pub fn model_catalog(app: &AppHandle) -> AppResult<Vec<ModelStatus>> {
 
 pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> {
     let model = find_model(&model_id)?;
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = CancellationToken::new();
     {
         let state = app.state::<HostState>();
         let mut downloads = state.downloads.lock().expect("download state poisoned");
@@ -201,12 +252,14 @@ pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> 
             downloaded_bytes: 0,
             verified_bytes: 0,
             total_bytes: model.files.iter().map(|file| file.size).sum(),
+            source: Some(DownloadSource::HuggingFace.id().into()),
+            fallback_reason: None,
             message: None,
         },
     );
     let app = app.clone();
-    thread::spawn(move || {
-        let result = download_model(&app, &model, &cancel);
+    tauri::async_runtime::spawn(async move {
+        let result = download_model(&app, &model, &cancel).await;
         app.state::<HostState>()
             .downloads
             .lock()
@@ -223,17 +276,32 @@ pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> 
                         downloaded_bytes: model.files.iter().map(|file| file.size).sum(),
                         verified_bytes: model.files.iter().map(|file| file.size).sum(),
                         total_bytes: model.files.iter().map(|file| file.size).sum(),
+                        source: None,
+                        fallback_reason: None,
                         message: None,
                     },
                 );
-                if let Err(error) = ensure_llama(&app, &model.id) {
-                    publish_llama_failure(&app, Some(&model), error.to_string());
+                let llama_app = app.clone();
+                let llama_model_id = model.id.clone();
+                let llama_result =
+                    tokio::task::spawn_blocking(move || ensure_llama(&llama_app, &llama_model_id))
+                        .await;
+                match llama_result {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => {
+                        publish_llama_failure(&app, Some(&model), error.to_string());
+                    }
+                    Err(error) => publish_llama_failure(
+                        &app,
+                        Some(&model),
+                        format!("等待 Local DSH 服务启动任务失败: {error}"),
+                    ),
                 }
             }
             Err(error) => finish_download_progress(
                 &app,
                 &model,
-                if cancel.load(Ordering::Relaxed) {
+                if cancel.is_cancelled() {
                     "cancelled"
                 } else {
                     "failed"
@@ -253,7 +321,7 @@ pub fn cancel_model_download(app: &AppHandle, model_id: &str) {
         .expect("download state poisoned")
         .get(model_id)
     {
-        cancel.store(true, Ordering::Relaxed);
+        cancel.cancel();
     }
 }
 
@@ -352,6 +420,10 @@ fn finish_download_progress(
             downloaded_bytes: previous.as_ref().map_or(0, |value| value.downloaded_bytes),
             verified_bytes: previous.as_ref().map_or(0, |value| value.verified_bytes),
             total_bytes,
+            source: previous.as_ref().and_then(|value| value.source.clone()),
+            fallback_reason: previous
+                .as_ref()
+                .and_then(|value| value.fallback_reason.clone()),
             message,
         },
     );
@@ -445,15 +517,21 @@ fn installation_valid(home: &Path, model: &ModelDefinition) -> bool {
         })
 }
 
-fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool) -> AppResult<()> {
+async fn download_model(
+    app: &AppHandle,
+    model: &ModelDefinition,
+    cancel: &CancellationToken,
+) -> AppResult<()> {
     let home = dsh_home()?;
     let directory = model_dir(&home, &model.id);
     let partials = home.join("models").join(".downloads").join(&model.id);
-    fs::create_dir_all(&directory)
+    tokio::fs::create_dir_all(&directory)
+        .await
         .map_err(|error| AppError::io("create model directory", &directory, error))?;
-    fs::create_dir_all(&partials)
+    tokio::fs::create_dir_all(&partials)
+        .await
         .map_err(|error| AppError::io("create model download directory", &partials, error))?;
-    let client = Client::builder()
+    let client = reqwest::Client::builder()
         .user_agent(DOWNLOAD_USER_AGENT)
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(12 * 60 * 60))
@@ -461,8 +539,10 @@ fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool)
     let total_bytes = model.files.iter().map(|file| file.size).sum();
     let mut downloaded_bytes = 0;
     let mut verified_bytes = 0;
+    let mut active_source = None;
+    let mut active_fallback_reason: Option<String> = None;
     for file in &model.files {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.is_cancelled() {
             return Err(AppError::Message("模型下载已取消".into()));
         }
         let destination = directory.join(&file.file_name);
@@ -475,64 +555,96 @@ fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool)
             downloaded_bytes + file.size,
             verified_bytes,
             total_bytes,
-        )? {
+            active_source,
+            active_fallback_reason.as_deref(),
+        )
+        .await?
+        {
             downloaded_bytes += file.size;
             verified_bytes += file.size;
             continue;
         }
         let part = partials.join(format!("{}.part", file.file_name));
-        if fs::metadata(&part)
-            .map(|metadata| metadata.len())
-            .unwrap_or(0)
-            != file.size
-        {
-            download_file(
-                app,
-                &client,
-                model,
-                file,
-                &part,
-                cancel,
-                downloaded_bytes,
-                verified_bytes,
-                total_bytes,
-            )?;
-        }
-        downloaded_bytes += file.size;
-        if fs::metadata(&part)
-            .map(|metadata| metadata.len())
-            .unwrap_or(0)
-            != file.size
-        {
-            return Err(AppError::Message(format!(
-                "{} 下载大小不符",
-                file.source_file_name
-            )));
-        }
-        let actual = sha256_file(
+        let source_marker = partials.join(format!("{}.part.source", file.file_name));
+        let source = *active_source.get_or_insert_with(|| resumable_source(&part, &source_marker));
+        let result = download_and_verify_file(
             app,
+            &client,
             model,
             file,
             &part,
+            &source_marker,
+            source,
             cancel,
             downloaded_bytes,
             verified_bytes,
             total_bytes,
-        )?;
-        if actual != file.sha256 {
-            let _ = fs::remove_file(&part);
-            return Err(AppError::Message(format!(
-                "{} SHA-256 校验失败",
-                file.source_file_name
-            )));
+            active_fallback_reason.as_deref(),
+        )
+        .await;
+        match result {
+            Ok(()) => {}
+            Err(DownloadAttemptError::Cancelled) => {
+                return Err(AppError::Message("模型下载已取消".into()));
+            }
+            Err(DownloadAttemptError::Local(error)) => return Err(error),
+            Err(error) if source == DownloadSource::HuggingFace => {
+                let fallback_reason = match error {
+                    DownloadAttemptError::Slow => "slow-primary",
+                    DownloadAttemptError::Source(_) => "primary-failed",
+                    DownloadAttemptError::Cancelled | DownloadAttemptError::Local(_) => {
+                        unreachable!()
+                    }
+                };
+                reset_partial(&part, &source_marker)
+                    .await
+                    .map_err(DownloadAttemptError::into_app_error)?;
+                active_source = Some(DownloadSource::ModelScope);
+                active_fallback_reason = Some(fallback_reason.into());
+                publish_download_progress(
+                    app,
+                    DownloadProgress {
+                        model_id: model.id.clone(),
+                        state: "switching".into(),
+                        file_role: Some(file.role.clone()),
+                        downloaded_bytes,
+                        verified_bytes,
+                        total_bytes,
+                        source: Some(DownloadSource::ModelScope.id().into()),
+                        fallback_reason: active_fallback_reason.clone(),
+                        message: None,
+                    },
+                );
+                download_and_verify_file(
+                    app,
+                    &client,
+                    model,
+                    file,
+                    &part,
+                    &source_marker,
+                    DownloadSource::ModelScope,
+                    cancel,
+                    downloaded_bytes,
+                    verified_bytes,
+                    total_bytes,
+                    active_fallback_reason.as_deref(),
+                )
+                .await
+                .map_err(DownloadAttemptError::into_app_error)?;
+            }
+            Err(error) => return Err(error.into_app_error()),
         }
+        downloaded_bytes += file.size;
         verified_bytes += file.size;
         if destination.exists() {
-            fs::remove_file(&destination)
+            tokio::fs::remove_file(&destination)
+                .await
                 .map_err(|error| AppError::io("replace model file", &destination, error))?;
         }
-        fs::rename(&part, &destination)
+        tokio::fs::rename(&part, &destination)
+            .await
             .map_err(|error| AppError::io("install model file", &destination, error))?;
+        remove_file_if_present_async(&source_marker, "remove model download source marker").await?;
     }
     let installation = ModelInstallation {
         schema_version: 1,
@@ -554,133 +666,328 @@ fn download_model(app: &AppHandle, model: &ModelDefinition, cancel: &AtomicBool)
     };
     let marker = directory.join("installation.json");
     let temporary = directory.join("installation.json.part");
-    fs::write(&temporary, serde_json::to_vec_pretty(&installation)?)
+    tokio::fs::write(&temporary, serde_json::to_vec_pretty(&installation)?)
+        .await
         .map_err(|error| AppError::io("write model installation marker", &temporary, error))?;
-    fs::rename(&temporary, &marker)
+    #[cfg(windows)]
+    if marker.exists() {
+        tokio::fs::remove_file(&marker)
+            .await
+            .map_err(|error| AppError::io("replace model installation marker", &marker, error))?;
+    }
+    tokio::fs::rename(&temporary, &marker)
+        .await
         .map_err(|error| AppError::io("install model marker", &marker, error))?;
     Ok(())
 }
 
-fn download_file(
+#[allow(clippy::too_many_arguments)]
+async fn download_and_verify_file(
     app: &AppHandle,
-    client: &Client,
+    client: &reqwest::Client,
     model: &ModelDefinition,
     file: &ModelFile,
     part: &Path,
-    cancel: &AtomicBool,
+    source_marker: &Path,
+    source: DownloadSource,
+    cancel: &CancellationToken,
     downloaded_before: u64,
-    verified_bytes: u64,
+    verified_before: u64,
     total_bytes: u64,
-) -> AppResult<()> {
-    let mut received = fs::metadata(part)
+    fallback_reason: Option<&str>,
+) -> Result<(), DownloadAttemptError> {
+    prepare_partial(part, source_marker, file.size, source).await?;
+    let size = tokio::fs::metadata(part)
+        .await
         .map(|metadata| metadata.len())
         .unwrap_or(0);
-    if received > file.size {
-        fs::remove_file(part)
-            .map_err(|error| AppError::io("reset invalid partial model", part, error))?;
-        received = 0;
-    }
-    let mut request = client.get(&file.url);
-    if received > 0 {
-        request = request.header(RANGE, format!("bytes={received}-"));
-    }
-    let mut response = request.send()?;
-    let append = received > 0 && response.status() == StatusCode::PARTIAL_CONTENT;
-    if !response.status().is_success() {
-        return Err(AppError::Message(format!(
-            "下载 {} 失败: HTTP {}",
-            file.source_file_name,
-            response.status()
-        )));
-    }
-    if !append {
-        received = 0;
-    }
-    let mut output = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(part)
-        .map_err(|error| AppError::io("open partial model file", part, error))?;
-    if append {
-        output
-            .seek(SeekFrom::End(0))
-            .map_err(|error| AppError::io("seek partial model file", part, error))?;
-    } else {
-        output
-            .set_len(0)
-            .map_err(|error| AppError::io("reset partial model file", part, error))?;
-    }
-    publish_download_progress(
-        app,
-        DownloadProgress {
-            model_id: model.id.clone(),
-            state: "downloading".into(),
-            file_role: Some(file.role.clone()),
-            downloaded_bytes: downloaded_before + received,
-            verified_bytes,
+    if size != file.size {
+        download_file(
+            app,
+            client,
+            model,
+            file,
+            part,
+            source,
+            cancel,
+            downloaded_before,
+            verified_before,
             total_bytes,
-            message: None,
-        },
-    );
-    let mut buffer = vec![0_u8; 1024 * 1024];
-    let mut last_update = Instant::now();
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            output
-                .flush()
-                .map_err(|error| AppError::io("flush partial model file", part, error))?;
-            return Err(AppError::Message("模型下载已取消".into()));
-        }
-        let count = response
-            .read(&mut buffer)
-            .map_err(|error| AppError::Message(format!("读取模型下载响应: {error}")))?;
-        if count == 0 {
-            break;
-        }
-        output
-            .write_all(&buffer[..count])
-            .map_err(|error| AppError::io("write partial model file", part, error))?;
-        received += count as u64;
-        if received == file.size || last_update.elapsed() >= Duration::from_millis(100) {
-            publish_download_progress(
-                app,
-                DownloadProgress {
-                    model_id: model.id.clone(),
-                    state: "downloading".into(),
-                    file_role: Some(file.role.clone()),
-                    downloaded_bytes: downloaded_before + received,
-                    verified_bytes,
-                    total_bytes,
-                    message: None,
-                },
-            );
-            last_update = Instant::now();
-        }
+            fallback_reason,
+        )
+        .await?;
     }
-    output
-        .flush()
-        .map_err(|error| AppError::io("flush partial model file", part, error))?;
+    let size = tokio::fs::metadata(part)
+        .await
+        .map_err(|error| {
+            DownloadAttemptError::Local(AppError::io("inspect downloaded model", part, error))
+        })?
+        .len();
+    if size != file.size {
+        return Err(DownloadAttemptError::Source(AppError::Message(format!(
+            "{} 下载大小不符",
+            file.source_file_name
+        ))));
+    }
+    let actual = sha256_file_async(
+        app,
+        model,
+        file,
+        part,
+        cancel,
+        downloaded_before + file.size,
+        verified_before,
+        total_bytes,
+        Some(source),
+        fallback_reason,
+    )
+    .await
+    .map_err(|error| {
+        if cancel.is_cancelled() {
+            DownloadAttemptError::Cancelled
+        } else {
+            DownloadAttemptError::Local(error)
+        }
+    })?;
+    if actual != file.sha256 {
+        reset_partial(part, source_marker).await?;
+        return Err(DownloadAttemptError::Source(AppError::Message(format!(
+            "{} SHA-256 校验失败",
+            file.source_file_name
+        ))));
+    }
     Ok(())
 }
 
-fn file_matches(
+fn resumable_source(part: &Path, source_marker: &Path) -> DownloadSource {
+    let has_partial =
+        fs::metadata(part).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0);
+    if has_partial
+        && fs::read_to_string(source_marker)
+            .is_ok_and(|value| value.trim() == DownloadSource::ModelScope.id())
+    {
+        DownloadSource::ModelScope
+    } else {
+        DownloadSource::HuggingFace
+    }
+}
+
+async fn prepare_partial(
+    part: &Path,
+    source_marker: &Path,
+    expected_size: u64,
+    source: DownloadSource,
+) -> Result<(), DownloadAttemptError> {
+    let existing_size = tokio::fs::metadata(part)
+        .await
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    let marker_matches = tokio::fs::read_to_string(source_marker)
+        .await
+        .is_ok_and(|value| value.trim() == source.id());
+    if existing_size > expected_size || (existing_size > 0 && !marker_matches) {
+        reset_partial(part, source_marker).await?;
+    } else if existing_size == 0 {
+        remove_file_if_present_async(source_marker, "remove stale model source marker")
+            .await
+            .map_err(DownloadAttemptError::Local)?;
+    }
+    tokio::fs::write(source_marker, source.id())
+        .await
+        .map_err(|error| {
+            DownloadAttemptError::Local(AppError::io(
+                "write model download source marker",
+                source_marker,
+                error,
+            ))
+        })?;
+    Ok(())
+}
+
+async fn reset_partial(part: &Path, source_marker: &Path) -> Result<(), DownloadAttemptError> {
+    remove_file_if_present_async(part, "reset partial model file")
+        .await
+        .map_err(DownloadAttemptError::Local)?;
+    remove_file_if_present_async(source_marker, "reset model download source marker")
+        .await
+        .map_err(DownloadAttemptError::Local)?;
+    Ok(())
+}
+
+async fn remove_file_if_present_async(path: &Path, action: &'static str) -> AppResult<()> {
+    match tokio::fs::remove_file(path).await {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(AppError::io(action, path, error)),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_file(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    model: &ModelDefinition,
+    file: &ModelFile,
+    part: &Path,
+    source: DownloadSource,
+    cancel: &CancellationToken,
+    downloaded_before: u64,
+    verified_bytes: u64,
+    total_bytes: u64,
+    fallback_reason: Option<&str>,
+) -> Result<(), DownloadAttemptError> {
+    let mut retried_without_range = false;
+    loop {
+        let mut received = tokio::fs::metadata(part)
+            .await
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        let initial_received = received;
+        let mut request = client.get(source.url(file));
+        if received > 0 {
+            request = request.header(RANGE, format!("bytes={received}-"));
+        }
+        let started = Instant::now();
+        let speed_deadline = tokio::time::sleep(PRIMARY_SPEED_WINDOW);
+        tokio::pin!(speed_deadline);
+        let mut monitor_primary_speed = source == DownloadSource::HuggingFace;
+        let response = tokio::select! {
+            _ = cancel.cancelled() => return Err(DownloadAttemptError::Cancelled),
+            _ = &mut speed_deadline, if monitor_primary_speed => {
+                return Err(DownloadAttemptError::Slow);
+            }
+            result = request.send() => result.map_err(|error| {
+                DownloadAttemptError::Source(AppError::Message(format!(
+                    "下载 {} 失败: {error}", file.source_file_name
+                )))
+            })?,
+        };
+        if response.status() == StatusCode::RANGE_NOT_SATISFIABLE
+            && initial_received > 0
+            && !retried_without_range
+        {
+            remove_file_if_present_async(part, "reset rejected partial model file")
+                .await
+                .map_err(DownloadAttemptError::Local)?;
+            retried_without_range = true;
+            continue;
+        }
+        let append = initial_received > 0 && response.status() == StatusCode::PARTIAL_CONTENT;
+        if !response.status().is_success() {
+            return Err(DownloadAttemptError::Source(AppError::Message(format!(
+                "下载 {} 失败: HTTP {}",
+                file.source_file_name,
+                response.status()
+            ))));
+        }
+        if !append {
+            received = 0;
+        }
+        let mut options = tokio::fs::OpenOptions::new();
+        options.create(true).write(true);
+        if append {
+            options.append(true);
+        } else {
+            options.truncate(true);
+        }
+        let mut output = options.open(part).await.map_err(|error| {
+            DownloadAttemptError::Local(AppError::io("open partial model file", part, error))
+        })?;
+        publish_download_progress(
+            app,
+            DownloadProgress {
+                model_id: model.id.clone(),
+                state: "downloading".into(),
+                file_role: Some(file.role.clone()),
+                downloaded_bytes: downloaded_before + received,
+                verified_bytes,
+                total_bytes,
+                source: Some(source.id().into()),
+                fallback_reason: fallback_reason.map(str::to_owned),
+                message: None,
+            },
+        );
+        let mut response = response;
+        let mut newly_received = 0_u64;
+        let mut last_update = Instant::now();
+        loop {
+            let chunk = tokio::select! {
+                _ = cancel.cancelled() => return Err(DownloadAttemptError::Cancelled),
+                _ = &mut speed_deadline, if monitor_primary_speed => {
+                    if primary_download_is_slow(
+                        newly_received,
+                        started.elapsed(),
+                    ) {
+                        return Err(DownloadAttemptError::Slow);
+                    }
+                    monitor_primary_speed = false;
+                    continue;
+                }
+                result = response.chunk() => result.map_err(|error| {
+                    DownloadAttemptError::Source(AppError::Message(format!(
+                        "读取 {} 下载响应失败: {error}", file.source_file_name
+                    )))
+                })?,
+            };
+            let Some(chunk) = chunk else {
+                break;
+            };
+            output.write_all(&chunk).await.map_err(|error| {
+                DownloadAttemptError::Local(AppError::io("write partial model file", part, error))
+            })?;
+            let chunk_size = chunk.len() as u64;
+            received += chunk_size;
+            newly_received += chunk_size;
+            if received == file.size || last_update.elapsed() >= Duration::from_millis(100) {
+                publish_download_progress(
+                    app,
+                    DownloadProgress {
+                        model_id: model.id.clone(),
+                        state: "downloading".into(),
+                        file_role: Some(file.role.clone()),
+                        downloaded_bytes: downloaded_before + received,
+                        verified_bytes,
+                        total_bytes,
+                        source: Some(source.id().into()),
+                        fallback_reason: fallback_reason.map(str::to_owned),
+                        message: None,
+                    },
+                );
+                last_update = Instant::now();
+            }
+        }
+        output.flush().await.map_err(|error| {
+            DownloadAttemptError::Local(AppError::io("flush partial model file", part, error))
+        })?;
+        return Ok(());
+    }
+}
+
+fn primary_download_is_slow(received: u64, elapsed: Duration) -> bool {
+    let elapsed_seconds = elapsed.as_secs_f64();
+    elapsed_seconds > 0.0 && received as f64 / elapsed_seconds < PRIMARY_MIN_BYTES_PER_SECOND as f64
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn file_matches(
     app: &AppHandle,
     model: &ModelDefinition,
     file: &ModelFile,
     path: &Path,
-    cancel: &AtomicBool,
+    cancel: &CancellationToken,
     downloaded_bytes: u64,
     verified_before: u64,
     total_bytes: u64,
+    source: Option<DownloadSource>,
+    fallback_reason: Option<&str>,
 ) -> AppResult<bool> {
-    if !path
-        .metadata()
+    if !tokio::fs::metadata(path)
+        .await
         .is_ok_and(|metadata| metadata.is_file() && metadata.len() == file.size)
     {
         return Ok(false);
     }
-    Ok(sha256_file(
+    Ok(sha256_file_async(
         app,
         model,
         file,
@@ -689,18 +996,62 @@ fn file_matches(
         downloaded_bytes,
         verified_before,
         total_bytes,
-    )? == file.sha256)
+        source,
+        fallback_reason,
+    )
+    .await?
+        == file.sha256)
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn sha256_file_async(
+    app: &AppHandle,
+    model: &ModelDefinition,
+    file: &ModelFile,
+    path: &Path,
+    cancel: &CancellationToken,
+    downloaded_bytes: u64,
+    verified_before: u64,
+    total_bytes: u64,
+    source: Option<DownloadSource>,
+    fallback_reason: Option<&str>,
+) -> AppResult<String> {
+    let app = app.clone();
+    let model = model.clone();
+    let file = file.clone();
+    let path = path.to_path_buf();
+    let cancel = cancel.clone();
+    let fallback_reason = fallback_reason.map(str::to_owned);
+    tokio::task::spawn_blocking(move || {
+        sha256_file(
+            &app,
+            &model,
+            &file,
+            &path,
+            &cancel,
+            downloaded_bytes,
+            verified_before,
+            total_bytes,
+            source,
+            fallback_reason.as_deref(),
+        )
+    })
+    .await
+    .map_err(|error| AppError::Message(format!("等待模型校验任务失败: {error}")))?
+}
+
+#[allow(clippy::too_many_arguments)]
 fn sha256_file(
     app: &AppHandle,
     model: &ModelDefinition,
     file: &ModelFile,
     path: &Path,
-    cancel: &AtomicBool,
+    cancel: &CancellationToken,
     downloaded_bytes: u64,
     verified_before: u64,
     total_bytes: u64,
+    source: Option<DownloadSource>,
+    fallback_reason: Option<&str>,
 ) -> AppResult<String> {
     let mut input =
         File::open(path).map_err(|error| AppError::io("open file for checksum", path, error))?;
@@ -717,11 +1068,13 @@ fn sha256_file(
             downloaded_bytes,
             verified_bytes: verified_before,
             total_bytes,
+            source: source.map(|value| value.id().into()),
+            fallback_reason: fallback_reason.map(str::to_owned),
             message: None,
         },
     );
     loop {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.is_cancelled() {
             return Err(AppError::Message("模型校验已取消".into()));
         }
         let count = input
@@ -742,6 +1095,8 @@ fn sha256_file(
                     downloaded_bytes,
                     verified_bytes: verified_before + verified,
                     total_bytes,
+                    source: source.map(|value| value.id().into()),
+                    fallback_reason: fallback_reason.map(str::to_owned),
                     message: None,
                 },
             );
@@ -1022,6 +1377,7 @@ fn initialize_llama_supervisor(app: &AppHandle) -> AppResult<()> {
         .create(true)
         .read(true)
         .write(true)
+        .truncate(false)
         .open(&lock_path)
         .map_err(|error| AppError::io("open llama service lock", &lock_path, error))?;
     let deadline = Instant::now() + LLAMA_LOCK_WAIT;
@@ -1280,6 +1636,66 @@ mod tests {
             "model-a",
             true
         ));
+    }
+
+    #[test]
+    fn primary_speed_threshold_is_twenty_kib_per_second() {
+        let window = Duration::from_secs(20);
+        assert!(primary_download_is_slow(
+            PRIMARY_MIN_BYTES_PER_SECOND * 20 - 1,
+            window
+        ));
+        assert!(!primary_download_is_slow(
+            PRIMARY_MIN_BYTES_PER_SECOND * 20,
+            window
+        ));
+        assert!(!primary_download_is_slow(0, Duration::ZERO));
+    }
+
+    #[test]
+    fn catalog_has_hugging_face_and_modelscope_sources() {
+        let catalog = catalog().expect("parse embedded model catalog");
+        assert!(!catalog.models.is_empty());
+        for model in catalog.models {
+            for file in model.files {
+                assert!(
+                    file.sources
+                        .hugging_face
+                        .starts_with("https://huggingface.co/")
+                );
+                assert!(
+                    file.sources
+                        .model_scope
+                        .starts_with("https://modelscope.cn/")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn modelscope_partial_resumes_from_the_same_source() {
+        let directory = std::env::temp_dir().join(format!(
+            "local-dsh-download-source-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).expect("create test directory");
+        let part = directory.join("model.gguf.part");
+        let marker = directory.join("model.gguf.part.source");
+        fs::write(&part, b"partial model").expect("write partial model");
+        fs::write(&marker, DownloadSource::ModelScope.id()).expect("write source marker");
+
+        assert_eq!(resumable_source(&part, &marker), DownloadSource::ModelScope);
+        fs::write(&marker, DownloadSource::HuggingFace.id()).expect("replace source marker");
+        assert_eq!(
+            resumable_source(&part, &marker),
+            DownloadSource::HuggingFace
+        );
+
+        let _ = fs::remove_dir_all(directory);
     }
 
     #[test]

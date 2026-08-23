@@ -4,6 +4,8 @@ export interface DownloadProgress {
   downloadedBytes: number
   verifiedBytes: number
   totalBytes: number
+  source?: 'hugging-face' | 'modelscope'
+  fallbackReason?: 'slow-primary' | 'primary-failed'
   message?: string
 }
 

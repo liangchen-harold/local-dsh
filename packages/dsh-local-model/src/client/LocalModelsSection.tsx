@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { type LlamaStatus, type LocalModelState, type ModelStatus, request } from './api.ts'
+import { type DownloadProgress, type LlamaStatus, type LocalModelState, type ModelStatus, request } from './api.ts'
 import type { LocalDshLocaleKey, LocalDshTranslate } from './locale.ts'
 
 type ErrorKey = 'error.stateLoad' | 'error.download' | 'error.cancel' | 'error.switch'
@@ -46,6 +46,10 @@ function fileRoleText(role: string | undefined, t: LocalDshTranslate): string {
   return role === 'model' ? t('file.model') : t('file.other')
 }
 
+function sourceText(source: DownloadProgress['source'], t: LocalDshTranslate): string {
+  return source === 'modelscope' ? t('source.modelScope') : t('source.huggingFace')
+}
+
 function ProgressRow(props: { label: string; value: number; total: number; t: LocalDshTranslate }): JSX.Element {
   const percentage = progressOf(props.value, props.total)
   return <div className="localDshModels__progressRow">
@@ -61,10 +65,28 @@ function progressText(model: ModelStatus, t: LocalDshTranslate): string {
   const progress = model.progress
   if (model.installed) return t('progress.installed')
   if (progress === undefined) return ''
-  if (progress.state === 'queued') return t('progress.queued')
+  const source = sourceText(progress.source, t)
+  if (progress.state === 'queued') return t('progress.queued', { source })
+  if (progress.state === 'switching') {
+    return progress.fallbackReason === 'slow-primary'
+      ? t('progress.switching.slow')
+      : t('progress.switching.failed')
+  }
   if (progress.state === 'downloading') {
+    if (progress.source === 'modelscope' && progress.fallbackReason !== undefined) {
+      return t(
+        progress.fallbackReason === 'slow-primary'
+          ? 'progress.downloadingFallback.slow'
+          : 'progress.downloadingFallback.failed',
+        {
+          downloaded: bytes(progress.downloadedBytes),
+          total: bytes(progress.totalBytes),
+        },
+      )
+    }
     return t('progress.downloading', {
       file: fileRoleText(progress.fileRole, t),
+      source,
       downloaded: bytes(progress.downloadedBytes),
       total: bytes(progress.totalBytes),
     })
@@ -144,8 +166,12 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
           </div>
           <p className="localDshModels__muted">{modelDescription(model, t)}</p>
           {model.downloading && model.progress !== undefined && <div className="localDshModels__progressGroup">
-            <ProgressRow t={t} label={t('progress.download')} value={model.progress.downloadedBytes} total={model.progress.totalBytes} />
-            <ProgressRow t={t} label={t('progress.verify')} value={model.progress.verifiedBytes} total={model.progress.totalBytes} />
+            <ProgressRow
+              t={t}
+              label={t('progress.overall')}
+              value={model.progress.downloadedBytes + model.progress.verifiedBytes}
+              total={model.progress.totalBytes * 2}
+            />
           </div>}
           <div className="localDshModels__actions">
             <span className="localDshModels__meta" aria-live="polite">{progressText(model, t)}</span>

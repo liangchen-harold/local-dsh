@@ -4,7 +4,7 @@ use std::{
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex, atomic::AtomicBool},
+    sync::Mutex,
     thread,
     time::Duration,
 };
@@ -12,6 +12,7 @@ use std::{
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     control::ControlBridge,
@@ -45,7 +46,7 @@ pub struct HostState {
     pub llama_lifecycle: Mutex<()>,
     pub llama_lease_lock: Mutex<Option<fs::File>>,
     pub llama_owner_id: String,
-    pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    pub downloads: Mutex<HashMap<String, CancellationToken>>,
     pub download_progress: Mutex<HashMap<String, DownloadProgress>>,
     pub llama_status: Mutex<crate::models::LlamaStatus>,
     pub control_bridge: Mutex<Option<ControlBridge>>,
@@ -506,6 +507,15 @@ fn set_status(app: &AppHandle, status: DshStatus) {
 }
 
 pub fn stop_all(app: &AppHandle) {
+    for cancel in app
+        .state::<HostState>()
+        .downloads
+        .lock()
+        .expect("download state poisoned")
+        .values()
+    {
+        cancel.cancel();
+    }
     stop_dsh(app);
     crate::models::shutdown_llama(app);
     let state = app.state::<HostState>();

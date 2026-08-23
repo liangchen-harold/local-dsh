@@ -4,14 +4,17 @@
     {
       "id": "qwen3.5-2b-q4-k-m",
       "label": "Qwen3.5 2B",
-      "description": "Smallest footprint and fastest startup, ideal for computers with less memory.",
+      "description": "Very limited capability. For trying Local DSH only; do not use it for real work.",
       "alias": "qwen3.5-2b",
       "files": [
         {
           "role": "model",
           "fileName": "model.gguf",
           "sourceFileName": "Qwen3.5-2B-Q4_K_M.gguf",
-          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-2B-GGUF/resolve/master/Qwen3.5-2B-Q4_K_M.gguf",
+          "sources": {
+            "huggingFace": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+            "modelScope": "https://modelscope.cn/models/unsloth/Qwen3.5-2B-GGUF/resolve/master/Qwen3.5-2B-Q4_K_M.gguf"
+          },
           "size": 1280835840,
           "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
         }
@@ -20,14 +23,17 @@
     {
       "id": "qwen3.5-4b-q4-k-m",
       "label": "Qwen3.5 4B",
-      "description": "A balance of speed and capability, recommended for most users.",
+      "description": "For resource-constrained computers or Windows computers without a GPU.",
       "alias": "qwen3.5-4b",
       "files": [
         {
           "role": "model",
           "fileName": "model.gguf",
           "sourceFileName": "Qwen3.5-4B-Q4_K_M.gguf",
-          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-4B-GGUF/resolve/master/Qwen3.5-4B-Q4_K_M.gguf",
+          "sources": {
+            "huggingFace": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+            "modelScope": "https://modelscope.cn/models/unsloth/Qwen3.5-4B-GGUF/resolve/master/Qwen3.5-4B-Q4_K_M.gguf"
+          },
           "size": 2740937888,
           "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
         }
@@ -36,14 +42,17 @@
     {
       "id": "qwen3.5-9b-q4-k-m",
       "label": "Qwen3.5 9B",
-      "description": "More capable, with higher memory requirements and a longer startup time.",
+      "description": "Recommended for Macs with Apple M1 or newer processors and Windows computers with NVIDIA GPUs.",
       "alias": "qwen3.5-9b",
       "files": [
         {
           "role": "model",
           "fileName": "model.gguf",
           "sourceFileName": "Qwen3.5-9B-Q4_K_M.gguf",
-          "url": "https://modelscope.cn/models/unsloth/Qwen3.5-9B-GGUF/resolve/master/Qwen3.5-9B-Q4_K_M.gguf",
+          "sources": {
+            "huggingFace": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+            "modelScope": "https://modelscope.cn/models/unsloth/Qwen3.5-9B-GGUF/resolve/master/Qwen3.5-9B-Q4_K_M.gguf"
+          },
           "size": 5680522464,
           "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
         }

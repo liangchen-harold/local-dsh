@@ -27,4 +27,6 @@ tar = "0.4"
 tauri = { version = "2", features = [] }
 thiserror = "2"
 tiny_http = "0.12"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "time"] }
+tokio-util = "0.7"
 url = "2"
