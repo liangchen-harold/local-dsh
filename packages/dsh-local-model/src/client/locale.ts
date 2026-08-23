@@ -54,6 +54,7 @@ const zh = {
   'model.qwen3.5-2b-q4-k-m.description': '能力非常有限，仅供体验，请勿用于实际工作。',
   'model.qwen3.5-4b-q4-k-m.description': '适合资源受限的电脑，或没有 GPU 的 Windows 电脑使用。',
   'model.qwen3.5-9b-q4-k-m.description': 'Apple M1 及以上处理器的 Mac，以及配有 NVIDIA 显卡的 Windows 电脑，推荐使用此版本。',
+  'model.qwen3.5-27b-q4-k-m.description': '适合内存为 32GB 及以上的电脑使用。',
 } as const
 
 export type LocalDshLocaleKey = keyof typeof zh
@@ -116,6 +117,7 @@ const en = {
   'model.qwen3.5-2b-q4-k-m.description': 'Very limited capability. For trying Local DSH only; do not use it for real work.',
   'model.qwen3.5-4b-q4-k-m.description': 'For resource-constrained computers or Windows computers without a GPU.',
   'model.qwen3.5-9b-q4-k-m.description': 'Recommended for Macs with Apple M1 or newer processors and Windows computers with NVIDIA GPUs.',
+  'model.qwen3.5-27b-q4-k-m.description': 'For computers with at least 32 GB of memory.',
 } as const satisfies Record<LocalDshLocaleKey, string>
 
 export const dictionaries = { zh, en } satisfies Record<'zh' | 'en', LocaleDictOf<typeof LOCALE_NS>>

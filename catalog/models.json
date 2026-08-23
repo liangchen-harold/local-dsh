@@ -57,6 +57,25 @@
           "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
         }
       ]
+    },
+    {
+      "id": "qwen3.5-27b-q4-k-m",
+      "label": "Qwen3.5 27B",
+      "description": "For computers with at least 32 GB of memory.",
+      "alias": "qwen3.5-27b",
+      "files": [
+        {
+          "role": "model",
+          "fileName": "model.gguf",
+          "sourceFileName": "Qwen3.5-27B-Q4_K_M.gguf",
+          "sources": {
+            "huggingFace": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/main/Qwen3.5-27B-Q4_K_M.gguf",
+            "modelScope": "https://modelscope.cn/models/unsloth/Qwen3.5-27B-GGUF/resolve/master/Qwen3.5-27B-Q4_K_M.gguf"
+          },
+          "size": 16740812704,
+          "sha256": "84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806"
+        }
+      ]
     }
   ]
 }
