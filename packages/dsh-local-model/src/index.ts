@@ -29,6 +29,13 @@ interface BridgeReply {
 interface BridgeState {
   models: unknown[]
   llama: LlamaStatus
+  versions: {
+    localDsh: string
+    dsh: string
+    llamaCpp: string
+    node: string
+    pnpm: string
+  }
 }
 
 export const name = 'local-dsh-models'

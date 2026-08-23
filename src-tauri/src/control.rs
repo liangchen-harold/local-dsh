@@ -40,6 +40,17 @@ impl ControlBridge {
 struct ControlState {
     models: Vec<models::ModelStatus>,
     llama: models::LlamaStatus,
+    versions: ControlVersions,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ControlVersions {
+    local_dsh: &'static str,
+    dsh: String,
+    llama_cpp: String,
+    node: String,
+    pnpm: String,
 }
 
 #[derive(Deserialize)]
@@ -145,9 +156,23 @@ fn dispatch(
 ) -> AppResult<(u16, serde_json::Value)> {
     match (method, path) {
         ("GET", "/v1/state") => {
+            let host_state = app.state::<HostState>();
+            let runtime = host_state
+                .runtime
+                .lock()
+                .expect("runtime state poisoned")
+                .clone()
+                .ok_or_else(|| AppError::Message("Local DSH runtime is unavailable".into()))?;
             let state = ControlState {
                 models: models::model_catalog(app)?,
                 llama: models::llama_status(app),
+                versions: ControlVersions {
+                    local_dsh: crate::runtime::APP_BUILD_VERSION,
+                    dsh: runtime.manifest.versions.dsh,
+                    llama_cpp: runtime.manifest.versions.llama_cpp,
+                    node: runtime.manifest.versions.node,
+                    pnpm: runtime.manifest.versions.pnpm,
+                },
             };
             Ok((200, serde_json::to_value(state)?))
         }

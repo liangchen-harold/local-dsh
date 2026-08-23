@@ -27,10 +27,19 @@ export interface LlamaStatus {
   message?: string
 }
 
+export interface LocalDshVersions {
+  localDsh: string
+  dsh: string
+  llamaCpp: string
+  node: string
+  pnpm: string
+}
+
 export interface LocalModelState {
   models: ModelStatus[]
   llama: LlamaStatus
   providerReady: boolean
+  versions: LocalDshVersions
 }
 
 const API = '/api/local-models'

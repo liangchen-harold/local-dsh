@@ -93,16 +93,11 @@ export function LocalModelsSection(): JSX.Element {
   const busy = useMemo(() => pending !== null || state?.llama.state === 'starting', [pending, state?.llama.state])
 
   return <section className="localDshModels">
-    <header className="localDshModels__header">
-      <div>
-        <h2>Local DSH</h2>
-        <p className="localDshModels__muted">模型保存在标准 DSH Home 的 models/ 中，由 Local DSH 服务管理并运行。</p>
-      </div>
-      <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void load() }}>刷新</button>
-    </header>
-
     <section className="localDshModels__service" aria-live="polite">
-      <h3>Local DSH 服务</h3>
+      <div className="localDshModels__cardHead">
+        <h3>Local DSH 服务</h3>
+        <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void load() }}>刷新</button>
+      </div>
       <p className="localDshModels__meta">{state === null ? '正在读取状态…' : serviceText(state.llama)}</p>
     </section>
 

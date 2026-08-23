@@ -22,7 +22,9 @@ llama.cpp 服务方案，并明确 Makefile、构建脚本、Tauri Host 和 DSH 
 2. 构建时先在仓库的生成目录中准备一个可独立运行的 runtime payload；它是打包阶段唯一允许使用的运行时来源。
 3. runtime payload 压缩成单个归档文件，通过 Rust `include_bytes!` 编译进 Tauri 主程序。
 4. 应用构建版本沿用参考项目的 Git 版本格式：`<branch>-<YYYYMMDD>-<short-sha>`。用户首次
-   启动或构建版本变化时，将归档原子解压到应用数据目录；版本一致的后续启动直接复用。
+   启动或构建版本变化时，将归档原子解压到应用数据目录；版本一致的后续启动直接复用。DSH
+   设置的 `Local DSH` 分区在“关于”Tab 显示同一个编译期版本，并列出当前内置 DSH、llama.cpp、
+   Node.js 和 pnpm 版本。
 5. DSH 程序文件和用户数据分离。程序文件位于版本化 runtime 目录；配置、凭据、会话、插件和
    桌面端下载的模型使用 DSH 标准 Home：优先继承 `DSH_HOME`，未设置时使用 `~/.dsh`。
 6. 不把构建机的系统 Node、全局 pnpm、全局 pnpm store 或现有 `node_modules` 直接带入安装包。
@@ -99,6 +101,11 @@ macOS 和 Linux 使用相同的相对结构，根目录分别由 Tauri 的 `app_
 这三个值；全部一致便直接使用现有目录，不读取、计算或解压内置归档。任一值不一致时才校验归档
 SHA-256、解压到临时目录、验证入口，并原子替换目标 runtime。启动页也只在这个分支显示
 “正在解压内置运行环境”，缓存命中时显示“正在准备本地运行环境”。
+
+Git 构建版本在 `make dev`、`make build` 和 `make check` 启动时从仓库 HEAD 计算一次，通过
+`LOCAL_DSH_BUILD_VERSION` 注入 Rust 编译。格式和参考项目一致：分支名、HEAD 提交日期和 8 位
+提交哈希分别组成 `<branch>-<YYYYMMDD>-<short-sha>`；工作区是否 dirty 不改变版本。Tauri、Cargo
+和 package.json 中的 `0.1.0` 等 SemVer 继续用于平台包元数据，不作为用户看到的构建标识。
 
 DSH 数据不放在上述产品私有目录。应用遵循 DSH 标准 Home 解析规则：
 

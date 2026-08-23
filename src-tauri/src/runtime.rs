@@ -13,7 +13,7 @@ use crate::error::{AppError, AppResult};
 
 const ARCHIVE: &[u8] = include_bytes!(env!("DSH_RUNTIME_ARCHIVE_PATH"));
 const OUTER_MANIFEST: &str = include_str!(env!("DSH_RUNTIME_MANIFEST_PATH"));
-const APP_BUILD_VERSION: &str = env!("LOCAL_DSH_BUILD_VERSION");
+pub const APP_BUILD_VERSION: &str = env!("LOCAL_DSH_BUILD_VERSION");
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
