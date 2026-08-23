@@ -73,6 +73,7 @@ const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)
 const disclaimer = document.querySelector('.disclaimer');
 const disclaimerTrigger = document.querySelector('#disclaimer-trigger');
 const shaderBackground = document.querySelector('#shader-background');
+const previewImage = document.querySelector('#app-screenshot');
 
 let locale = localStorage.getItem('local-dsh-locale');
 if (!translations[locale]) {
@@ -96,6 +97,15 @@ function applyLocale(nextLocale) {
     const key = element.dataset.i18nAriaLabel;
     if (copy[key]) element.setAttribute('aria-label', copy[key]);
   });
+
+  document.querySelectorAll('[data-i18n-alt]').forEach((element) => {
+    const key = element.dataset.i18nAlt;
+    if (copy[key]) element.setAttribute('alt', copy[key]);
+  });
+
+  previewImage.src = locale === 'zh'
+    ? '/assets/screenshot-cn-ns.png'
+    : '/assets/screenshot-en-ns.png';
 
   languageOptions.forEach((option) => {
     option.setAttribute('aria-checked', String(option.dataset.locale === locale));

@@ -74,7 +74,7 @@ Circles are reserved for status dots, ambient fields, window controls, and the c
 - On desktop viewports shorter than 760px, keep the preview left-aligned within its visual stage and up to 1000px wide; do not shrink and center it inside unused horizontal space.
 - Thin cool border, soft deep shadow, and one restrained blue halo.
 - Pointer tilt is limited to about 2 degrees and is disabled for reduced motion.
-- Replace the HTML mock with an accurate product screenshot when one is available.
+- Use the supplied accurate product screenshots rather than an HTML mock. Show `screenshot-cn-ns.png` for Chinese and `screenshot-en-ns.png` for English, switching the image together with the site locale.
 
 ### Language switcher
 
