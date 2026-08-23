@@ -28,7 +28,7 @@ llama.cpp 服务方案，并明确 Makefile、构建脚本、Tauri Host 和 DSH 
 5. DSH 程序文件和用户数据分离。程序文件位于版本化 runtime 目录；配置、凭据、会话、插件和
    桌面端下载的模型使用 DSH 标准 Home：优先继承 `DSH_HOME`，未设置时使用 `~/.dsh`。
 6. 不把构建机的系统 Node、全局 pnpm、全局 pnpm store 或现有 `node_modules` 直接带入安装包。
-7. Node 和 pnpm 版本由 `runtime/package.json` 锁定，不再维护重复的 `versions.json`；Node 和
+7. Node 和 pnpm 版本由 `apps/desktop/packaging/runtime/package.json` 锁定，不再维护重复的 `versions.json`；Node 和
    llama.cpp 的平台下载清单只补充 npm `package.json` 无法表达的归档映射与 SHA-256。
 8. 多个平台使用相同的构建和运行时状态机，但每个 OS/CPU 必须生成自己的 runtime archive。
 
@@ -131,53 +131,46 @@ ${DSH_HOME:-~/.dsh}/
 产品私有 Home，而是让 DSH 使用标准 `~/.dsh`。Rust Host 需要访问模型目录时必须复用 DSH 的
 同一解析规则。
 
-## 5. 仓库建议结构
+## 5. 仓库结构
 
 ```text
 local-dsh/
+├─ apps/
+│  ├─ desktop/
+│  │  ├─ src/                              # Tauri 启动、错误和重试页面
+│  │  ├─ src-tauri/                        # Rust Host 与平台打包配置
+│  │  ├─ resources/
+│  │  │  └─ models.json                    # 可下载模型、文件、大小和 SHA-256
+│  │  └─ packaging/
+│  │     └─ runtime/
+│  │        ├─ package.json                # 精确固定 DSH/pnpm 发行依赖
+│  │        ├─ pnpm-lock.yaml              # 提交到 Git
+│  │        ├─ node-checksums.json         # 各平台 Node 官方归档映射及 SHA-256
+│  │        └─ llama-checksums.json        # llama.cpp 版本、平台归档及 SHA-256
+│  └─ website/                             # 官网及独立部署配置
 ├─ docs/
 │  ├─ runtime-packaging.md
 │  └─ local-model-plugin.md
 ├─ packages/
 │  └─ local-dsh/                          # DSH Host + React Client 双面插件
-├─ runtime/
-│  ├─ package.json                        # 精确固定 DSH/pnpm 发行依赖
-│  ├─ pnpm-lock.yaml                      # 提交到 Git
-│  ├─ node-checksums.json                 # 各平台 Node 官方归档映射及 SHA-256
-│  └─ llama-checksums.json                # llama.cpp 版本、平台归档及 SHA-256
-├─ catalog/
-│  └─ models.json                         # 可下载模型、文件、大小和 SHA-256
 ├─ scripts/
-│  ├─ bootstrap-tools.*                   # 下载本地 Node/pnpm
-│  ├─ stage-runtime.mjs                   # 生成 Node/pnpm/DSH payload
-│  ├─ stage-llama.mjs                     # 准备 llama-server 及动态库
-│  ├─ verify-runtime.mjs                  # 静态和启动验证
-│  ├─ archive-runtime.mjs                 # 可复现归档及 manifest
-│  └─ generate-notices.mjs                # 第三方许可证清单
-├─ src/                                   # Tauri 启动、错误和重试页面
-├─ src-tauri/
-│  ├─ src/
-│  │  ├─ lib.rs
-│  │  ├─ embedded_runtime.rs              # include_bytes 与 manifest
-│  │  ├─ runtime_installer.rs             # 校验、锁、解压、原子切换
-│  │  ├─ dsh_process.rs                   # 启停、日志、就绪检测
-│  │  └─ navigation.rs                    # WebView 导航边界
-│  ├─ capabilities/
-│  ├─ build.rs
-│  ├─ Cargo.toml
-│  └─ tauri.conf.json
+│  ├─ bootstrap-tools.sh                  # 下载仓库私有 Node/pnpm
+│  ├─ detect-target.sh
+│  ├─ clean.sh
+│  └─ run.mjs                             # runtime、插件和 Tauri 构建编排
 ├─ Makefile
 ├─ Makefile.local.example
 ├─ package.json
 └─ pnpm-lock.yaml
 ```
 
-根目录 `package.json`/`pnpm-lock.yaml` 管理 Tauri CLI 和启动页面依赖；`runtime/` 下的文件只管理
-最终内置运行时。两份 lockfile 不得混用。
+根目录 `package.json`/`pnpm-lock.yaml` 管理 Tauri CLI、插件和网站 workspace；
+`apps/desktop/packaging/runtime/` 只管理最终内置运行时。两份 lockfile 不得混用。所有可重新生成的
+工具链、runtime payload 和归档统一写入根目录 `.build/`，不与上述构建输入混放。
 
 ## 6. 版本和输入的事实来源
 
-Node、pnpm 和 DSH 的版本统一由 `runtime/package.json` 表达，不额外维护 `versions.json`：
+Node、pnpm 和 DSH 的版本统一由 `apps/desktop/packaging/runtime/package.json` 表达，不额外维护 `versions.json`：
 
 ```json
 {
@@ -195,14 +188,14 @@ Node、pnpm 和 DSH 的版本统一由 `runtime/package.json` 表达，不额外
 
 - `engines.node` 在本项目中使用精确版本，既表示兼容要求，也作为要下载和内置的 Node 版本；
 - `packageManager` 固定构建和随 runtime 提供的 pnpm；
-- `dependencies` 与 `runtime/pnpm-lock.yaml` 固定 DSH 及其完整生产依赖；
+- `dependencies` 与 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 固定 DSH 及其完整生产依赖；
 - 不使用 `latest`、`^` 或 `~` 作为发行输入。
 
 以上版本是初始候选值。实现时应在对应平台完成 runtime smoke test 后再固定。版本升级必须通过
-代码评审修改 `runtime/package.json` 和 lockfile，重新生成运行时并发布新的桌面客户端版本；
+代码评审修改 `apps/desktop/packaging/runtime/package.json` 和 lockfile，重新生成运行时并发布新的桌面客户端版本；
 客户端启动时不自动从 npm 获取最新 DSH。
 
-`package.json` 不能表达 Node 官方归档的平台文件名和哈希，因此 `runtime/node-checksums.json`
+`package.json` 不能表达 Node 官方归档的平台文件名和哈希，因此 `apps/desktop/packaging/runtime/node-checksums.json`
 只记录 target 到下载变体及 SHA-256 的映射，Node 版本仍从 `engines.node` 读取：
 
 ```json
@@ -221,8 +214,8 @@ Node、pnpm 和 DSH 的版本统一由 `runtime/package.json` 表达，不额外
 ```
 
 llama.cpp 不是 npm 依赖，因此其发行版本、平台归档、动态库清单和 SHA-256 单独记录在
-`runtime/llama-checksums.json`。模型文件也不是构建依赖，其 URL、文件名、大小和 SHA-256
-记录在 `catalog/models.json`。
+`apps/desktop/packaging/runtime/llama-checksums.json`。模型文件也不是构建依赖，其 URL、文件名、大小和 SHA-256
+记录在 `apps/desktop/resources/models.json`。
 
 所有下载必须在使用前校验固定哈希。构建缓存可以复用下载结果，但不能绕过校验。
 
@@ -316,13 +309,13 @@ PROXY ?=
 ```
 
 代理、镜像和本机路径通过未提交的 `Makefile.local` 覆盖。版本不通过 `Makefile.local` 漂移，
-Node/pnpm/DSH 必须来自 `runtime/package.json`，llama.cpp 必须来自已提交的下载清单。
+Node/pnpm/DSH 必须来自 `apps/desktop/packaging/runtime/package.json`，llama.cpp 必须来自已提交的下载清单。
 
 ### 8.2 `make tools`
 
 准备仓库私有的构建工具链：
 
-1. 从 `runtime/package.json` 读取精确 Node 和 pnpm 版本；
+1. 从 `apps/desktop/packaging/runtime/package.json` 读取精确 Node 和 pnpm 版本；
 2. 根据 target triple 选择 Node 官方归档；
 3. 下载到 `.build/cache/downloads/`；
 4. 校验固定 SHA-256；
@@ -346,7 +339,7 @@ React Client bundle。生成物是 runtime staging 的显式输入。
 依赖 `tools`，执行以下操作：
 
 1. 清理或创建当前 target 的临时 staging 目录；
-2. 使用 `runtime/pnpm-lock.yaml` 和本地 pnpm 安装生产依赖；
+2. 使用 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 和本地 pnpm 安装生产依赖；
 3. 将目标平台 Node 可执行文件复制到 `payload/runtime/bin/`；
 4. 将 `packageManager` 指定的 pnpm 分发复制到 `payload/runtime/lib/node_modules/pnpm/`；
 5. 生成相对路径的 `dsh`/`pnpm` shim；
@@ -358,7 +351,7 @@ React Client bundle。生成物是 runtime staging 的显式输入。
 
 ### 8.6 `make llama-stage`
 
-根据 `runtime/llama-checksums.json` 为当前 target 准备 llama.cpp：
+根据 `apps/desktop/packaging/runtime/llama-checksums.json` 为当前 target 准备 llama.cpp：
 
 1. 下载或复用固定版本的官方/项目认可归档；
 2. 校验 SHA-256；
@@ -467,7 +460,7 @@ DSH_RUNTIME_ARCHIVE_PATH=<absolute archive path>
 DSH_RUNTIME_MANIFEST_PATH=<absolute outer manifest path>
 ```
 
-`src-tauri/build.rs` 负责：
+`apps/desktop/src-tauri/build.rs` 负责：
 
 - 声明 `rerun-if-env-changed` 和 `rerun-if-changed`；
 - canonicalize 并验证文件存在；
@@ -582,7 +575,7 @@ ${DSH_HOME:-~/.dsh}/models/
 
 ### 12.2 模型目录清单
 
-`catalog/models.json` 是桌面端可下载模型的只读目录，至少包含：
+`apps/desktop/resources/models.json` 是桌面端可下载模型的只读目录，至少包含：
 
 - 稳定 model ID 和显示信息；
 - 主 GGUF 的 URL、文件名、期望大小和 SHA-256；
@@ -721,7 +714,7 @@ DSH Web UI 是本地代理控制面，能够驱动文件访问和命令执行，
 
 - 在没有系统 Node/npm/pnpm 的环境运行 `make tools`；
 - 连续执行两次 `make runtime`，第二次正确复用缓存且产物一致；
-- 修改 `runtime/package.json`、lockfile 或下载清单后正确失效 stamp；
+- 修改 `apps/desktop/packaging/runtime/package.json`、lockfile 或下载清单后正确失效 stamp；
 - archive 中不存在绝对路径、构建缓存和仓库外链接；
 - archive hash、内层 manifest 和外层 manifest 一致。
 

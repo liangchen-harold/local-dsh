@@ -32,6 +32,11 @@ const target = targetIndex >= 0 ? args[targetIndex + 1] : hostTarget();
 if (targetIndex >= 0) args.splice(targetIndex, 2);
 const command = args.shift();
 
+const desktopDir = join(repo, 'apps', 'desktop');
+const tauriDir = join(desktopDir, 'src-tauri');
+const runtimeSourceDir = join(desktopDir, 'packaging', 'runtime');
+const modelCatalogPath = join(desktopDir, 'resources', 'models.json');
+const websiteDir = join(repo, 'apps', 'website');
 const buildDir = join(repo, '.build');
 const toolsDir = join(buildDir, 'tools', target);
 const nodeBin = join(toolsDir, 'node', target.startsWith('win32-') ? 'node.exe' : 'bin/node');
@@ -42,7 +47,7 @@ const llamaStageDir = join(buildDir, 'llama', target);
 const archivePath = join(runtimeBuildDir, `local-dsh-runtime-${target}.tar.gz`);
 const outerManifestPath = `${archivePath}.manifest.json`;
 const runtimeSignStamp = join(payloadDir, '.signed.json');
-const nodeEntitlementsPath = join(repo, 'src-tauri', 'entitlements', 'node-runtime.plist');
+const nodeEntitlementsPath = join(tauriDir, 'entitlements', 'node-runtime.plist');
 const pluginDir = join(repo, 'packages', 'local-dsh');
 const pluginDevPatch = join(pluginDir, 'dev-hmr.patch.yml');
 const releaseBuild = process.env.LOCAL_DSH_RELEASE_BUILD === '1';
@@ -259,11 +264,11 @@ function watchPlugin() {
 
 async function lock() {
   await run(nodeBin, [pnpmCli, 'install', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', join(buildDir, 'pnpm-store')], { cwd: repo });
-  await run(nodeBin, [pnpmCli, 'install', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', join(buildDir, 'pnpm-store')], { cwd: join(repo, 'runtime') });
+  await run(nodeBin, [pnpmCli, 'install', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', join(buildDir, 'pnpm-store')], { cwd: runtimeSourceDir });
 }
 
 async function stageLlama() {
-  const manifest = await json(join(repo, 'runtime', 'llama-checksums.json'));
+  const manifest = await json(join(runtimeSourceDir, 'llama-checksums.json'));
   const item = manifest.targets[target];
   if (!item) throw new Error(`llama.cpp has no asset for ${target}`);
   const archive = join(buildDir, 'downloads', item.filename);
@@ -333,15 +338,15 @@ async function findFile(root, filename) {
 }
 
 async function stageRuntime() {
-  if (!(await exists(join(repo, 'runtime', 'pnpm-lock.yaml')))) {
-    throw new Error('runtime/pnpm-lock.yaml is missing; run make lock once');
+  if (!(await exists(join(runtimeSourceDir, 'pnpm-lock.yaml')))) {
+    throw new Error('apps/desktop/packaging/runtime/pnpm-lock.yaml is missing; run make lock once');
   }
   const installDir = join(runtimeBuildDir, 'install');
   await rm(installDir, { recursive: true, force: true });
   await mkdir(installDir, { recursive: true });
-  await cp(join(repo, 'runtime', 'package.json'), join(installDir, 'package.json'));
-  await cp(join(repo, 'runtime', 'pnpm-lock.yaml'), join(installDir, 'pnpm-lock.yaml'));
-  await cp(join(repo, 'runtime', 'pnpm-workspace.yaml'), join(installDir, 'pnpm-workspace.yaml'));
+  await cp(join(runtimeSourceDir, 'package.json'), join(installDir, 'package.json'));
+  await cp(join(runtimeSourceDir, 'pnpm-lock.yaml'), join(installDir, 'pnpm-lock.yaml'));
+  await cp(join(runtimeSourceDir, 'pnpm-workspace.yaml'), join(installDir, 'pnpm-workspace.yaml'));
   await run(nodeBin, [
     pnpmCli,
     'install',
@@ -400,17 +405,17 @@ async function stageRuntime() {
     join(repo, 'LICENSE'),
     join(repo, 'NOTICE'),
     join(repo, 'THIRD_PARTY_NOTICES.md'),
-    join(repo, 'runtime', 'package.json'),
-    join(repo, 'runtime', 'pnpm-lock.yaml'),
-    join(repo, 'runtime', 'pnpm-workspace.yaml'),
-    join(repo, 'runtime', 'node-checksums.json'),
-    join(repo, 'runtime', 'llama-checksums.json'),
+    join(runtimeSourceDir, 'package.json'),
+    join(runtimeSourceDir, 'pnpm-lock.yaml'),
+    join(runtimeSourceDir, 'pnpm-workspace.yaml'),
+    join(runtimeSourceDir, 'node-checksums.json'),
+    join(runtimeSourceDir, 'llama-checksums.json'),
     join(repo, 'scripts', 'run.mjs'),
     ...pluginFiles,
   ];
   const runtimeId = `${target}-${await hashInputs(inputFiles)}`;
-  const packageManifest = await json(join(repo, 'runtime', 'package.json'));
-  const llamaManifest = await json(join(repo, 'runtime', 'llama-checksums.json'));
+  const packageManifest = await json(join(runtimeSourceDir, 'package.json'));
+  const llamaManifest = await json(join(runtimeSourceDir, 'llama-checksums.json'));
   const manifest = {
     schemaVersion: 1,
     runtimeId,
@@ -721,7 +726,7 @@ function embeddedEnv() {
   return {
     DSH_RUNTIME_ARCHIVE_PATH: archivePath,
     DSH_RUNTIME_MANIFEST_PATH: outerManifestPath,
-    DSH_MODEL_CATALOG_PATH: join(repo, 'catalog', 'models.json'),
+    DSH_MODEL_CATALOG_PATH: modelCatalogPath,
     LOCAL_DSH_BUILD_VERSION: appBuildVersion(),
     PATH: [join(toolsDir, 'pnpm', 'node_modules', '.bin'), dirname(nodeBin), process.env.PATH ?? ''].join(delimiter),
   };
@@ -734,18 +739,17 @@ async function tauri() {
   if (subcommand === 'build' && releaseBuild) {
     tauriArgs.push('--config', JSON.stringify({ version: releaseMetadata().bundleVersion }));
   }
-  await run(nodeBin, tauriArgs, { cwd: repo, env: embeddedEnv() });
+  await run(nodeBin, tauriArgs, { cwd: desktopDir, env: embeddedEnv() });
 }
 
 async function builtDmgPath() {
-  const tauriConfig = await json(join(repo, 'src-tauri', 'tauri.conf.json'));
+  const tauriConfig = await json(join(tauriDir, 'tauri.conf.json'));
   const bundleVersion = releaseBuild ? releaseMetadata().bundleVersion : tauriConfig.version;
   const bundleArch = target.endsWith('-arm64') ? 'aarch64' : target.endsWith('-x64') ? 'x64' : target.slice(target.lastIndexOf('-') + 1);
   return {
     bundleArch,
     path: join(
-      repo,
-      'src-tauri',
+      tauriDir,
       'target',
       'release',
       'bundle',
@@ -787,7 +791,7 @@ async function copyWebsiteDmg() {
   if (!await exists(source)) throw new Error(`built DMG is missing: ${source}`);
   await run('xcrun', ['stapler', 'validate', source]);
   await run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', source]);
-  const destination = join(repo, 'website', 'public', 'assets', `local-dsh_${bundleArch}.dmg`);
+  const destination = join(websiteDir, 'public', 'assets', `local-dsh_${bundleArch}.dmg`);
   await mkdir(dirname(destination), { recursive: true });
   await cp(source, destination, { preserveTimestamps: true });
   console.log(`Website DMG updated: ${destination}`);
@@ -798,7 +802,7 @@ async function dev() {
   console.log('Watching the local-model plugin; successful builds will hot-reload the managed DSH profile.');
   try {
     await run(nodeBin, [pnpmCli, 'exec', 'tauri', 'dev', ...args], {
-      cwd: repo,
+      cwd: desktopDir,
       env: {
         ...embeddedEnv(),
         LOCAL_DSH_DEV_PATCH_PATH: pluginDevPatch,
@@ -814,7 +818,7 @@ async function dev() {
 async function check() {
   await buildPlugin({ check: true });
   await checkRuntime();
-  await run('cargo', ['check', '--manifest-path', join(repo, 'src-tauri', 'Cargo.toml')], { env: embeddedEnv() });
+  await run('cargo', ['check', '--manifest-path', join(tauriDir, 'Cargo.toml')], { env: embeddedEnv() });
 }
 
 async function clean(kind) {
@@ -822,7 +826,7 @@ async function clean(kind) {
     ? [runtimeBuildDir, llamaStageDir]
     : kind === 'tools'
       ? [toolsDir]
-      : [buildDir, join(repo, 'dist'), join(repo, 'src-tauri', 'target')];
+      : [buildDir, join(tauriDir, 'target')];
   for (const path of targets) {
     if (!resolve(path).startsWith(`${repo}${sep}`)) throw new Error(`refusing to clean path outside repository: ${path}`);
     await rm(path, { recursive: true, force: true });

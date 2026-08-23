@@ -13,7 +13,7 @@ esac
 remove_generated() {
   local path="$1"
   case "$path" in
-    "$repo/.build"|"$repo/.build/"*|"$repo/dist"|"$repo/src-tauri/target") ;;
+    "$repo/.build"|"$repo/.build/"*|"$repo/apps/desktop/src-tauri/target") ;;
     *) echo "refusing to clean path outside generated project directories: $path" >&2; exit 1 ;;
   esac
   rm -rf -- "$path"
@@ -29,8 +29,7 @@ case "$scope" in
     ;;
   all)
     remove_generated "$repo/.build"
-    remove_generated "$repo/dist"
-    remove_generated "$repo/src-tauri/target"
+    remove_generated "$repo/apps/desktop/src-tauri/target"
     ;;
   *) echo "unknown clean scope: $scope" >&2; exit 1 ;;
 esac

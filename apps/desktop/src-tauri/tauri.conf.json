@@ -28,9 +28,9 @@
     "targets": "all",
     "createUpdaterArtifacts": false,
     "resources": {
-      "../LICENSE": "licenses/LOCAL-DSH-LICENSE",
-      "../NOTICE": "licenses/LOCAL-DSH-NOTICE",
-      "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
+      "../../../LICENSE": "licenses/LOCAL-DSH-LICENSE",
+      "../../../NOTICE": "licenses/LOCAL-DSH-NOTICE",
+      "../../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
     },
     "icon": [
       "icons/icon.png",

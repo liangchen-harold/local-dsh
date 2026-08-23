@@ -4,8 +4,9 @@ set -euo pipefail
 target="${1:?target is required}"
 build_dir="${2:?build directory is required}"
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-runtime_package="$repo_dir/runtime/package.json"
-checksums="$repo_dir/runtime/node-checksums.json"
+runtime_dir="$repo_dir/apps/desktop/packaging/runtime"
+runtime_package="$runtime_dir/package.json"
+checksums="$runtime_dir/node-checksums.json"
 tools_dir="$build_dir/tools/$target"
 download_dir="$build_dir/downloads"
 

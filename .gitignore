@@ -2,9 +2,9 @@
 dist/
 node_modules/
 packages/local-dsh/lib/
-src-tauri/target/
+apps/desktop/src-tauri/target/
 Makefile.local
-/website/ops/
-/website/public/assets/*.dmg
+/apps/website/ops/
+/apps/website/public/assets/*.dmg
 *.log
 .DS_Store

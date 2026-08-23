@@ -1,7 +1,7 @@
 <p align="right"><a href="./README.cn.md">简体中文</a></p>
 
 <p align="center">
-  <img src="./src-tauri/icon.svg" width="96" height="96" alt="Local DSH" />
+  <img src="./apps/desktop/src-tauri/icon.svg" width="96" height="96" alt="Local DSH" />
 </p>
 
 <h1 align="center">Local DSH</h1>
@@ -20,7 +20,7 @@ Local DSH brings the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-
 
 > Local DSH is an independently maintained open-source community project. It is not affiliated with, endorsed by, or sponsored by DeepSeek.
 
-![Local DSH](./website/public/assets/screenshot-en-ns.png)
+![Local DSH](./apps/website/public/assets/screenshot-en-ns.png)
 
 ## Highlights
 

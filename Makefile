@@ -4,6 +4,8 @@ SHELL := /bin/bash
 -include Makefile.local
 
 BUILD_DIR := $(CURDIR)/.build
+DESKTOP_DIR := apps/desktop
+RUNTIME_SOURCE_DIR := $(DESKTOP_DIR)/packaging/runtime
 TARGET_PLATFORM ?= $(shell bash scripts/detect-target.sh)
 TOOLS_DIR := $(BUILD_DIR)/tools/$(TARGET_PLATFORM)
 NODE := $(TOOLS_DIR)/node/bin/node
@@ -39,15 +41,15 @@ tools: ## 下载并校验仓库私有 Node，再安装固定版本 pnpm
 
 tools: $(TOOLS_STAMP)
 
-$(TOOLS_STAMP): runtime/package.json runtime/node-checksums.json scripts/bootstrap-tools.sh scripts/detect-target.sh
+$(TOOLS_STAMP): $(RUNTIME_SOURCE_DIR)/package.json $(RUNTIME_SOURCE_DIR)/node-checksums.json scripts/bootstrap-tools.sh scripts/detect-target.sh
 	@bash scripts/bootstrap-tools.sh "$(TARGET_PLATFORM)" "$(BUILD_DIR)"
 
-lock: tools ## 更新根目录和 runtime 的 pnpm lockfile
+lock: tools ## 更新根目录和桌面 runtime 的 pnpm lockfile
 	@$(RUN) lock
 
-dep: $(DEP_STAMP) ## 使用仓库私有 Node/pnpm 安装桌面构建依赖
+dep: $(DEP_STAMP) ## 使用仓库私有 Node/pnpm 安装 workspace 构建依赖
 
-$(DEP_STAMP): $(TOOLS_STAMP) package.json pnpm-workspace.yaml packages/local-dsh/package.json pnpm-lock.yaml scripts/run.mjs
+$(DEP_STAMP): $(TOOLS_STAMP) package.json pnpm-workspace.yaml apps/website/package.json packages/local-dsh/package.json pnpm-lock.yaml scripts/run.mjs
 	@$(RUN) dep
 
 plugin: $(PLUGIN_STAMP) ## 构建 DSH Host + React Client 插件
@@ -57,12 +59,12 @@ $(PLUGIN_STAMP): $(DEP_STAMP) LICENSE NOTICE packages/local-dsh/package.json pac
 
 llama-stage: $(LLAMA_STAMP) ## 下载、校验并 staging 当前平台 llama.cpp
 
-$(LLAMA_STAMP): $(TOOLS_STAMP) runtime/llama-checksums.json scripts/run.mjs
+$(LLAMA_STAMP): $(TOOLS_STAMP) $(RUNTIME_SOURCE_DIR)/llama-checksums.json scripts/run.mjs
 	@$(RUN) llama-stage
 
 runtime-stage: $(PAYLOAD_MANIFEST) ## 安装 DSH 并组装可搬运 runtime payload
 
-$(PAYLOAD_MANIFEST): $(DEP_STAMP) $(PLUGIN_STAMP) $(LLAMA_STAMP) runtime/package.json runtime/pnpm-lock.yaml runtime/pnpm-workspace.yaml runtime/node-checksums.json LICENSE NOTICE THIRD_PARTY_NOTICES.md scripts/run.mjs
+$(PAYLOAD_MANIFEST): $(DEP_STAMP) $(PLUGIN_STAMP) $(LLAMA_STAMP) $(RUNTIME_SOURCE_DIR)/package.json $(RUNTIME_SOURCE_DIR)/pnpm-lock.yaml $(RUNTIME_SOURCE_DIR)/pnpm-workspace.yaml $(RUNTIME_SOURCE_DIR)/node-checksums.json LICENSE NOTICE THIRD_PARTY_NOTICES.md scripts/run.mjs
 	@$(RUN) runtime-stage
 
 runtime-check: $(RUNTIME_CHECK_STAMP) ## 对 payload 做入口、版本、链接和动态库检查
@@ -126,5 +128,5 @@ clean-runtime: ## 仅删除当前平台生成的 runtime
 clean-tools: ## 仅删除当前平台仓库私有工具链
 	@bash scripts/clean.sh "$(CURDIR)" "$(TARGET_PLATFORM)" tools
 
-clean: ## 删除本项目 .build、dist 和 Rust target
+clean: ## 删除本项目 .build 和桌面端 Rust target
 	@bash scripts/clean.sh "$(CURDIR)" "$(TARGET_PLATFORM)" all
