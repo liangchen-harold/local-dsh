@@ -47,12 +47,12 @@ lock: tools ## 更新根目录和 runtime 的 pnpm lockfile
 
 dep: $(DEP_STAMP) ## 使用仓库私有 Node/pnpm 安装桌面构建依赖
 
-$(DEP_STAMP): $(TOOLS_STAMP) package.json pnpm-workspace.yaml packages/dsh-local-model/package.json pnpm-lock.yaml scripts/run.mjs
+$(DEP_STAMP): $(TOOLS_STAMP) package.json pnpm-workspace.yaml packages/local-dsh/package.json pnpm-lock.yaml scripts/run.mjs
 	@$(RUN) dep
 
 plugin: $(PLUGIN_STAMP) ## 构建 DSH Host + React Client 插件
 
-$(PLUGIN_STAMP): $(DEP_STAMP) LICENSE NOTICE packages/dsh-local-model/package.json packages/dsh-local-model/cordis.patch.yml packages/dsh-local-model/tsconfig.json $(shell find packages/dsh-local-model/src packages/dsh-local-model/scripts -type f)
+$(PLUGIN_STAMP): $(DEP_STAMP) LICENSE NOTICE packages/local-dsh/package.json packages/local-dsh/cordis.patch.yml packages/local-dsh/tsconfig.json $(shell find packages/local-dsh/src packages/local-dsh/scripts -type f)
 	@$(RUN) plugin-build
 
 llama-stage: $(LLAMA_STAMP) ## 下载、校验并 staging 当前平台 llama.cpp

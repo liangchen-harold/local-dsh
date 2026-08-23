@@ -43,7 +43,7 @@ const archivePath = join(runtimeBuildDir, `local-dsh-runtime-${target}.tar.gz`);
 const outerManifestPath = `${archivePath}.manifest.json`;
 const runtimeSignStamp = join(payloadDir, '.signed.json');
 const nodeEntitlementsPath = join(repo, 'src-tauri', 'entitlements', 'node-runtime.plist');
-const pluginDir = join(repo, 'packages', 'dsh-local-model');
+const pluginDir = join(repo, 'packages', 'local-dsh');
 const pluginDevPatch = join(pluginDir, 'dev-hmr.patch.yml');
 const buildVersion = appBuildVersion();
 
@@ -163,7 +163,7 @@ async function installDeps({ frozen = true } = {}) {
 }
 
 async function buildPlugin({ check = false } = {}) {
-  await run(nodeBin, [pnpmCli, '--filter', '@local-dsh/dsh-local-model', check ? 'check' : 'build'], { cwd: repo });
+  await run(nodeBin, [pnpmCli, '--filter', '@local-dsh/local-dsh', check ? 'check' : 'build'], { cwd: repo });
   if (!check) {
     const stamp = join(buildDir, 'stamps', target, 'plugin.json');
     await mkdir(dirname(stamp), { recursive: true });
@@ -335,7 +335,7 @@ async function stageRuntime() {
   await cp(join(toolsDir, 'pnpm', 'node_modules', 'pnpm'), join(partial, 'lib', 'node_modules', 'pnpm'), { recursive: true, dereference: false, preserveTimestamps: true, force: true, verbatimSymlinks: true });
   await pruneRuntimeDependencies(join(partial, 'lib', 'node_modules'));
   await cp(llamaStageDir, join(partial, 'tools', 'llama'), { recursive: true, dereference: false, preserveTimestamps: true, verbatimSymlinks: true });
-  const pluginDestination = join(partial, 'lib', 'node_modules', '@local-dsh', 'dsh-local-model');
+  const pluginDestination = join(partial, 'lib', 'node_modules', '@local-dsh', 'local-dsh');
   await mkdir(pluginDestination, { recursive: true });
   await cp(join(pluginDir, 'package.json'), join(pluginDestination, 'package.json'));
   await cp(join(pluginDir, 'cordis.patch.yml'), join(pluginDestination, 'cordis.patch.yml'));
@@ -392,7 +392,7 @@ async function stageRuntime() {
       dsh: dshEntry,
       pnpm: pnpmEntry,
       llamaServer: llamaEntry,
-      localDshPlugin: 'lib/node_modules/@local-dsh/dsh-local-model',
+      localDshPlugin: 'lib/node_modules/@local-dsh/local-dsh',
     },
   };
   await writeFile(join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -626,8 +626,8 @@ async function checkRuntime() {
   const dshHelp = await run(node, [dsh, '--help'], { capture: true });
   if (!/DeepSeek|dsh/i.test(`${dshHelp.stdout}\n${dshHelp.stderr}`)) throw new Error('DSH help smoke test returned unexpected output');
   const llamaVersion = await run(llama, ['--version'], { capture: true });
-  const pluginManifest = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'dsh-local-model', 'package.json');
-  const pluginClient = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'dsh-local-model', 'lib', 'client.js');
+  const pluginManifest = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'local-dsh', 'package.json');
+  const pluginClient = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'local-dsh', 'lib', 'client.js');
   if (!(await exists(pluginManifest)) || !(await exists(pluginClient))) throw new Error('Local DSH plugin is missing from the runtime');
   const profileHome = await mkdtemp(join(runtimeBuildDir, '.profile-check-'));
   const profileDir = join(profileHome, 'profiles', 'local-dsh');
@@ -635,12 +635,12 @@ async function checkRuntime() {
   await writeFile(join(profileDir, 'package.json'), `${JSON.stringify({
     name: 'dsh-profile-local-dsh',
     private: true,
-    dependencies: { '@local-dsh/dsh-local-model': manifest.versions.localDshPlugin },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@local-dsh/dsh-local-model'] } },
+    dependencies: { '@local-dsh/local-dsh': manifest.versions.localDshPlugin },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@local-dsh/local-dsh'] } },
   }, null, 2)}\n`);
   await writeFile(join(profileDir, 'cordis.patch.yml'), '[]\n');
   await writeFile(join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n');
-  const profilePlugin = join(profileDir, 'node_modules', '@local-dsh', 'dsh-local-model');
+  const profilePlugin = join(profileDir, 'node_modules', '@local-dsh', 'local-dsh');
   await mkdir(dirname(profilePlugin), { recursive: true });
   await cp(join(payloadDir, manifest.entries.localDshPlugin), profilePlugin, { recursive: true });
   const launchWorkspace = join(profileHome, 'launch-workspace');

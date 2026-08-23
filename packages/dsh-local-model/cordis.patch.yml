@@ -1,3 +1,0 @@
-- insert:
-    - id: local-dsh-models
-      name: '@local-dsh/dsh-local-model'

@@ -3,8 +3,8 @@
 > 状态：已实现
 > 更新时间：2026-08-22
 
-本地模型能力以一个双面 DSH 插件 `@local-dsh/dsh-local-model` 接入，源码位于
-`packages/dsh-local-model`。它与桌面壳放在同一个 pnpm workspace 中发布，不拆成第二个仓库，
+本地模型能力以一个双面 DSH 插件 `@local-dsh/local-dsh` 接入，源码位于
+`packages/local-dsh`。它与桌面壳放在同一个 pnpm workspace 中发布，不拆成第二个仓库，
 也不创建另一套模型配置。
 
 ## 组件边界
@@ -34,7 +34,7 @@ ${DSH_HOME:-~/.dsh}/profiles/local-dsh/
 ├─ package.json
 ├─ cordis.patch.yml
 ├─ pnpm-workspace.yaml
-└─ node_modules/@local-dsh/dsh-local-model/
+└─ node_modules/@local-dsh/local-dsh/
 ```
 
 `package.json` 的 bundle 顺序固定包含 `dsh-base`、`dsh-web-app` 和本插件，同时保留用户添加的其他

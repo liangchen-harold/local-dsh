@@ -15,8 +15,8 @@ export function apply(ctx: ClientContext): void {
 
   ctx.effect(() => {
     const style = document.createElement('style')
-    style.dataset.plugin = '@local-dsh/dsh-local-model'
-    style.dataset.pluginCss = '@local-dsh/dsh-local-model/local-models'
+    style.dataset.plugin = '@local-dsh/local-dsh'
+    style.dataset.pluginCss = '@local-dsh/local-dsh/local-models'
     style.textContent = styles
     document.head.append(style)
     return () => style.remove()

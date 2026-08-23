@@ -1,5 +1,5 @@
 {
-  "name": "local-dsh-app",
+  "name": "local-dsh",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -9,8 +9,8 @@
     "node": "24.19.0"
   },
   "scripts": {
-    "build:plugin": "pnpm --filter @local-dsh/dsh-local-model build",
-    "check:plugin": "pnpm --filter @local-dsh/dsh-local-model check"
+    "build:plugin": "pnpm --filter @local-dsh/local-dsh build",
+    "check:plugin": "pnpm --filter @local-dsh/local-dsh check"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.11.4"

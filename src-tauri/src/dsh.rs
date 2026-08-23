@@ -169,10 +169,11 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
 }
 
 fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
+    const LEGACY_BUNDLE: &str = "@local-dsh/dsh-local-model";
     const REQUIRED_BUNDLES: [&str; 3] = [
         "@deepseek-ai/dsh-base",
         "@deepseek-ai/dsh-web-app",
-        "@local-dsh/dsh-local-model",
+        "@local-dsh/local-dsh",
     ];
 
     let directory = crate::models::dsh_home()?
@@ -206,8 +207,9 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
         .ok_or_else(|| {
             AppError::Message("Local DSH profile dependencies must be an object".into())
         })?;
+    dependencies.remove(LEGACY_BUNDLE);
     dependencies.insert(
-        "@local-dsh/dsh-local-model".to_owned(),
+        "@local-dsh/local-dsh".to_owned(),
         Value::String(runtime.manifest.versions.local_dsh_plugin.clone()),
     );
     root.insert(
@@ -236,7 +238,7 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
     for bundle in existing {
         if bundle
             .as_str()
-            .is_some_and(|name| !REQUIRED_BUNDLES.contains(&name))
+            .is_some_and(|name| name != LEGACY_BUNDLE && !REQUIRED_BUNDLES.contains(&name))
         {
             bundles.push(bundle);
         }
@@ -264,7 +266,17 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
 fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResult<()> {
     let source = safe_join(&runtime.root, &runtime.manifest.entries.local_dsh_plugin)?;
     let scope = profile.join("node_modules").join("@local-dsh");
-    let destination = scope.join("dsh-local-model");
+    let destination = scope.join("local-dsh");
+    fs::create_dir_all(&scope)
+        .map_err(|error| AppError::io("create Local DSH plugin scope", &scope, error))?;
+    for legacy_name in ["dsh-local-model", ".ignored_dsh-local-model"] {
+        let legacy = scope.join(legacy_name);
+        if legacy.exists() {
+            fs::remove_dir_all(&legacy).map_err(|error| {
+                AppError::io("remove legacy Local DSH profile plugin", &legacy, error)
+            })?;
+        }
+    }
     let marker = destination.join(".local-dsh-runtime");
     let development_marker = destination.join(".local-dsh-dev");
     let development_source = development_plugin_source();
@@ -284,9 +296,7 @@ fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResu
         return Ok(());
     }
 
-    fs::create_dir_all(&scope)
-        .map_err(|error| AppError::io("create Local DSH plugin scope", &scope, error))?;
-    let partial = scope.join(format!(".dsh-local-model.part-{}", std::process::id()));
+    let partial = scope.join(format!(".local-dsh.part-{}", std::process::id()));
     if partial.exists() {
         fs::remove_dir_all(&partial)
             .map_err(|error| AppError::io("remove partial Local DSH plugin", &partial, error))?;

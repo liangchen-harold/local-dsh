@@ -132,7 +132,7 @@ local-dsh/
 │  ├─ runtime-packaging.md
 │  └─ local-model-plugin.md
 ├─ packages/
-│  └─ dsh-local-model/                    # DSH Host + React Client 双面插件
+│  └─ local-dsh/                          # DSH Host + React Client 双面插件
 ├─ runtime/
 │  ├─ package.json                        # 精确固定 DSH/pnpm 发行依赖
 │  ├─ pnpm-lock.yaml                      # 提交到 Git
@@ -233,7 +233,7 @@ runtime/
 ├─ lib/
 │  └─ node_modules/
 │     ├─ @deepseek-ai/dsh/
-│     ├─ @local-dsh/dsh-local-model/
+│     ├─ @local-dsh/local-dsh/
 │     ├─ pnpm/
 │     └─ ...production dependency closure...
 ├─ tools/
@@ -261,7 +261,7 @@ runtime/
     "dsh": "lib/node_modules/@deepseek-ai/dsh/lib/bin.js",
     "pnpm": "lib/node_modules/pnpm/bin/pnpm.cjs",
     "llamaServer": "tools/llama/llama-server.exe",
-    "localDshPlugin": "lib/node_modules/@local-dsh/dsh-local-model"
+    "localDshPlugin": "lib/node_modules/@local-dsh/local-dsh"
   }
 }
 ```
@@ -331,7 +331,7 @@ Node/pnpm/DSH 必须来自 `runtime/package.json`，llama.cpp 必须来自已提
 
 ### 8.4 `make plugin`
 
-对 `packages/dsh-local-model` 执行 TypeScript 检查，并生成 DSH Host ESM 与由 DSH 模块加载器接管的
+对 `packages/local-dsh` 执行 TypeScript 检查，并生成 DSH Host ESM 与由 DSH 模块加载器接管的
 React Client bundle。生成物是 runtime staging 的显式输入。
 
 ### 8.5 `make runtime-stage`
@@ -640,7 +640,7 @@ llama-server
 
 ### 12.5 与 DSH 的配置边界
 
-桌面端不另建一份“当前模型服务配置”。启用本机模型时，`dsh-local-model` Host 插件通过 DSH
+桌面端不另建一份“当前模型服务配置”。启用本机模型时，`local-dsh` Host 插件通过 DSH
 Settings 服务写入 `llm-pi-ai.providers.local-llama`，并通过 `agentDefaultModel` 服务把它设为新会话
 默认模型。外部模型和本机模型继续由同一套 DSH 标准配置读取和展示。
 

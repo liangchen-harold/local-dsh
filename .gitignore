@@ -1,7 +1,7 @@
 .build/
 dist/
 node_modules/
-packages/dsh-local-model/lib/
+packages/local-dsh/lib/
 src-tauri/target/
 Makefile.local
 /website/ops/

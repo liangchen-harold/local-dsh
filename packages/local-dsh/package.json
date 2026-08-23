@@ -1,9 +1,9 @@
 {
-  "name": "@local-dsh/dsh-local-model",
+  "name": "@local-dsh/local-dsh",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
-  "description": "Local llama.cpp model management for the Local DSH desktop profile",
+  "description": "Local DSH desktop integration plugin for DeepSeek Harness",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

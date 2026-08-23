@@ -45,7 +45,7 @@ const client = await build({
 })
 
 const body = client.outputFiles[0].text
-const wrapped = `window.__ModuleLoader__.load({\n  id: "@local-dsh/dsh-local-model",\n  factory: (require) => {\n    const module = { exports: {} };\n    const exports = module.exports;\n${body.split('\n').map((line) => line === '' ? '' : `    ${line}`).join('\n')}\n    return module.exports;\n  },\n});\n`
+const wrapped = `window.__ModuleLoader__.load({\n  id: "@local-dsh/local-dsh",\n  factory: (require) => {\n    const module = { exports: {} };\n    const exports = module.exports;\n${body.split('\n').map((line) => line === '' ? '' : `    ${line}`).join('\n')}\n    return module.exports;\n  },\n});\n`
 await writeIfChanged(resolve(lib, 'client.js'), wrapped)
 
 if (checkOnly) {
@@ -59,7 +59,7 @@ if (checkOnly) {
       load(value) { registration = value },
     },
   })
-  if (registration?.id !== '@local-dsh/dsh-local-model') {
+  if (registration?.id !== '@local-dsh/local-dsh') {
     throw new Error('client bundle registered an unexpected DSH module id')
   }
   const clientExports = registration.factory(() => ({}))
