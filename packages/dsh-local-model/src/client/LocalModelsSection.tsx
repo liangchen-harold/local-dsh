@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { type LlamaStatus, type LocalModelState, type ModelStatus, request } from './api.ts'
+import type { LocalDshLocaleKey, LocalDshTranslate } from './locale.ts'
+
+type ErrorKey = 'error.stateLoad' | 'error.download' | 'error.cancel' | 'error.switch'
+
+const MODEL_DESCRIPTION_KEYS: Readonly<Record<string, LocalDshLocaleKey>> = {
+  'qwen3.5-2b-q4-k-m': 'model.qwen3.5-2b-q4-k-m.description',
+  'qwen3.5-4b-q4-k-m': 'model.qwen3.5-4b-q4-k-m.description',
+  'qwen3.5-9b-q4-k-m': 'model.qwen3.5-9b-q4-k-m.description',
+}
 
 function bytes(value: number): string {
   const units = ['B', 'KiB', 'MiB', 'GiB']
@@ -13,16 +22,19 @@ function bytes(value: number): string {
   return `${amount.toFixed(unit > 1 ? 1 : 0)} ${units[unit]}`
 }
 
-function serviceText(status: LlamaStatus): string {
+function serviceText(status: LlamaStatus, t: LocalDshTranslate): string {
+  const model = status.modelLabel ?? status.modelId ?? t('service.model')
   if (status.state === 'ready') {
     const context = status.contextWindow === undefined
       ? ''
-      : ` · ${(status.contextWindow / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 })}K 上下文`
-    return `${status.modelLabel ?? status.modelId ?? '模型'} 已启动${context}：${status.endpoint ?? ''}`
+      : t('service.context', {
+          size: (status.contextWindow / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 }),
+        })
+    return t('service.ready', { model, context, endpoint: status.endpoint ?? '' })
   }
-  if (status.state === 'starting') return `正在加载 ${status.modelLabel ?? status.modelId ?? '模型'}…`
-  if (status.state === 'failed') return status.message ?? 'Local DSH 服务启动失败'
-  return '未启动；启动模型后会自动设为 DSH 新会话的默认模型。'
+  if (status.state === 'starting') return t('service.starting', { model })
+  if (status.state === 'failed') return t('service.failed')
+  return t('service.stopped')
 }
 
 function progressOf(value: number, total: number): number {
@@ -30,43 +42,61 @@ function progressOf(value: number, total: number): number {
   return Math.max(0, Math.min(100, value / total * 100))
 }
 
-function fileRoleText(role: string | undefined): string {
-  return role === 'model' ? '模型文件' : '文件'
+function fileRoleText(role: string | undefined, t: LocalDshTranslate): string {
+  return role === 'model' ? t('file.model') : t('file.other')
 }
 
-function ProgressRow(props: { label: string; value: number; total: number }): JSX.Element {
+function ProgressRow(props: { label: string; value: number; total: number; t: LocalDshTranslate }): JSX.Element {
   const percentage = progressOf(props.value, props.total)
   return <div className="localDshModels__progressRow">
     <span className="localDshModels__progressLabel">{props.label}</span>
-    <div className="localDshModels__progress" role="progressbar" aria-label={`${props.label}进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percentage)}>
+    <div className="localDshModels__progress" role="progressbar" aria-label={props.t('progress.aria', { label: props.label })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percentage)}>
       <span style={{ width: `${percentage}%` }} />
     </div>
     <span className="localDshModels__progressValue">{Math.round(percentage)}%</span>
   </div>
 }
 
-function progressText(model: ModelStatus): string {
+function progressText(model: ModelStatus, t: LocalDshTranslate): string {
   const progress = model.progress
-  if (model.installed) return '已安装并校验'
+  if (model.installed) return t('progress.installed')
   if (progress === undefined) return ''
-  if (progress.state === 'queued') return '等待下载'
-  if (progress.state === 'downloading') return `正在下载${fileRoleText(progress.fileRole)} · ${bytes(progress.downloadedBytes)} / ${bytes(progress.totalBytes)}`
-  if (progress.state === 'verifying') return `正在校验${fileRoleText(progress.fileRole)} · ${bytes(progress.verifiedBytes)} / ${bytes(progress.totalBytes)}`
-  if (progress.state === 'completed') return '下载及校验完成'
-  if (progress.state === 'cancelled') return '下载已取消，可继续下载'
-  return progress.message ?? progress.state
+  if (progress.state === 'queued') return t('progress.queued')
+  if (progress.state === 'downloading') {
+    return t('progress.downloading', {
+      file: fileRoleText(progress.fileRole, t),
+      downloaded: bytes(progress.downloadedBytes),
+      total: bytes(progress.totalBytes),
+    })
+  }
+  if (progress.state === 'verifying') {
+    return t('progress.verifying', {
+      file: fileRoleText(progress.fileRole, t),
+      verified: bytes(progress.verifiedBytes),
+      total: bytes(progress.totalBytes),
+    })
+  }
+  if (progress.state === 'completed') return t('progress.completed')
+  if (progress.state === 'cancelled') return t('progress.cancelled')
+  return t('progress.failed')
 }
 
-export function LocalModelsSection(): JSX.Element {
+function modelDescription(model: ModelStatus, t: LocalDshTranslate): string {
+  const key = MODEL_DESCRIPTION_KEYS[model.id]
+  return key === undefined ? model.description : t(key)
+}
+
+export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element {
   const [state, setState] = useState<LocalModelState | null>(null)
   const [pending, setPending] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ErrorKey | null>(null)
 
   const load = useCallback(async () => {
     try {
       setState(await request<LocalModelState>('/state'))
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError((current) => current === 'error.stateLoad' ? null : current)
+    } catch {
+      setError('error.stateLoad')
     }
   }, [])
 
@@ -76,14 +106,14 @@ export function LocalModelsSection(): JSX.Element {
     return () => window.clearInterval(timer)
   }, [load])
 
-  const act = useCallback(async (key: string, path: string, modelId?: string) => {
+  const act = useCallback(async (key: string, path: string, errorKey: ErrorKey, modelId?: string) => {
     setPending(key)
     setError(null)
     try {
       await request(path, modelId === undefined ? {} : { modelId })
       await load()
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+    } catch {
+      setError(errorKey)
     } finally {
       setPending(null)
     }
@@ -95,13 +125,13 @@ export function LocalModelsSection(): JSX.Element {
   return <section className="localDshModels">
     <section className="localDshModels__service" aria-live="polite">
       <div className="localDshModels__cardHead">
-        <h3>Local DSH 服务</h3>
-        <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void load() }}>刷新</button>
+        <h3>{t('service.title')}</h3>
+        <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void load() }}>{t('refresh')}</button>
       </div>
-      <p className="localDshModels__meta">{state === null ? '正在读取状态…' : serviceText(state.llama)}</p>
+      <p className="localDshModels__meta">{state === null ? t('status.reading') : serviceText(state.llama, t)}</p>
     </section>
 
-    {error !== null && <p className="localDshModels__error" role="alert">{error}</p>}
+    {error !== null && <p className="localDshModels__error" role="alert">{t(error)}</p>}
 
     <ul className="localDshModels__list">
       {(state?.models ?? []).map((model) => {
@@ -110,20 +140,20 @@ export function LocalModelsSection(): JSX.Element {
         return <li className="localDshModels__card" key={model.id}>
           <div className="localDshModels__cardHead">
             <h3>{model.label}</h3>
-            <span className="localDshModels__badge">{isRunning ? '使用中' : isStarting ? '启动中' : model.installed ? '已安装' : bytes(model.totalSize)}</span>
+            <span className="localDshModels__badge">{isRunning ? t('badge.inUse') : isStarting ? t('badge.starting') : model.installed ? t('badge.installed') : bytes(model.totalSize)}</span>
           </div>
-          <p className="localDshModels__muted">{model.description}</p>
+          <p className="localDshModels__muted">{modelDescription(model, t)}</p>
           {model.downloading && model.progress !== undefined && <div className="localDshModels__progressGroup">
-            <ProgressRow label="下载" value={model.progress.downloadedBytes} total={model.progress.totalBytes} />
-            <ProgressRow label="校验" value={model.progress.verifiedBytes} total={model.progress.totalBytes} />
+            <ProgressRow t={t} label={t('progress.download')} value={model.progress.downloadedBytes} total={model.progress.totalBytes} />
+            <ProgressRow t={t} label={t('progress.verify')} value={model.progress.verifiedBytes} total={model.progress.totalBytes} />
           </div>}
           <div className="localDshModels__actions">
-            <span className="localDshModels__meta" aria-live="polite">{progressText(model)}</span>
+            <span className="localDshModels__meta" aria-live="polite">{progressText(model, t)}</span>
             {model.installed
-              ? <button disabled={busy || isRunning} onClick={() => { void act(`ensure:${model.id}`, '/llama/ensure', model.id) }}>{isRunning ? '使用中' : isStarting ? '启动中' : '切换使用'}</button>
+              ? <button disabled={busy || isRunning} onClick={() => { void act(`ensure:${model.id}`, '/llama/ensure', 'error.switch', model.id) }}>{isRunning ? t('badge.inUse') : isStarting ? t('badge.starting') : t('action.switch')}</button>
               : model.downloading
-                ? <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act(`cancel:${model.id}`, '/download/cancel', model.id) }}>取消</button>
-                : <button disabled={pending !== null} onClick={() => { void act(`download:${model.id}`, '/download', model.id) }}>下载</button>}
+                ? <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act(`cancel:${model.id}`, '/download/cancel', 'error.cancel', model.id) }}>{t('action.cancel')}</button>
+                : <button disabled={pending !== null} onClick={() => { void act(`download:${model.id}`, '/download', 'error.download', model.id) }}>{t('action.download')}</button>}
           </div>
         </li>
       })}

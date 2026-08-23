@@ -107,7 +107,7 @@ function forward(res: ServerResponse, reply: BridgeReply): void {
 
 function readyStatus(reply: BridgeReply): LlamaStatus {
   if (reply.status < 200 || reply.status >= 300) {
-    throw new Error(`Local DSH 服务启动失败：HTTP ${reply.status}`)
+    throw new Error(`Local DSH Service failed to start: HTTP ${reply.status}`)
   }
   const status = JSON.parse(reply.body) as LlamaStatus
   if (
@@ -118,11 +118,11 @@ function readyStatus(reply: BridgeReply): LlamaStatus {
     !Number.isSafeInteger(status.contextWindow) ||
     (status.contextWindow as number) <= 0
   ) {
-    throw new Error(status.message ?? 'Local DSH 服务未就绪')
+    throw new Error(status.message ?? 'Local DSH Service is not ready')
   }
   const endpoint = new URL(status.endpoint)
   if (endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1') {
-    throw new Error('Local DSH 服务使用了非本地网络地址')
+    throw new Error('Local DSH Service returned a non-local endpoint')
   }
   return status
 }
@@ -133,10 +133,10 @@ async function activateModel(ctx: Context, status: LlamaStatus): Promise<void> {
   const contextWindow = status.contextWindow as number
   const apiKey = process.env[LOCAL_API_KEY_ENV]
   if (apiKey === undefined || apiKey.length === 0) {
-    throw new Error('Local DSH 服务凭据不可用')
+    throw new Error('Local DSH Service credentials are unavailable')
   }
   const provider = {
-    displayName: 'Local DSH 服务',
+    displayName: 'Local DSH',
     apiKeyEnv: LOCAL_API_KEY_ENV,
     api: 'openai-completions',
     baseURL: `${endpoint}/v1`,
@@ -156,7 +156,7 @@ async function activateModel(ctx: Context, status: LlamaStatus): Promise<void> {
       signal: AbortSignal.timeout(5_000),
     })
     if (!probe.ok) {
-      throw new Error(`Local DSH 服务凭据验证失败：HTTP ${probe.status}`)
+      throw new Error(`Local DSH Service credential verification failed: HTTP ${probe.status}`)
     }
     await ctx.settings.mutate(LLM_SETTINGS, [{
       op: 'set',

@@ -1,13 +1,18 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 
 import { LocalDshSection } from './LocalDshSection.tsx'
 import { LocalModelOnboarding } from './LocalModelOnboarding.tsx'
+import { dictionaries, LOCALE_NS } from './locale.ts'
 import { styles } from './styles.ts'
 
-export const inject = ['slots']
+export const inject = ['slots', 'locale']
 
 export function apply(ctx: ClientContext): void {
+  ctx.effect(() => ctx.locale.register(LOCALE_NS, dictionaries), 'local-dsh-models: dictionaries')
+  const t = ctx.locale.bind(LOCALE_NS)
+
   ctx.effect(() => {
     const style = document.createElement('style')
     style.dataset.plugin = '@local-dsh/dsh-local-model'
@@ -21,7 +26,8 @@ export function apply(ctx: ClientContext): void {
     name: 'settings.section',
     id: 'local-models',
     order: 20,
-    label: () => 'Local DSH',
+    label: () => t('nav'),
+    locale: LOCALE_NS,
   }, LocalDshSection))
 
   ctx.slots.inject('settings.onboarding', () => ctx.slots.register({

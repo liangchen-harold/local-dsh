@@ -1,6 +1,7 @@
 mod control;
 mod dsh;
 mod error;
+mod locale;
 mod models;
 mod runtime;
 
@@ -18,6 +19,11 @@ fn restart_dsh(app: tauri::AppHandle) -> DshStatus {
     dsh_status(app.state::<HostState>())
 }
 
+#[tauri::command]
+fn startup_locale() -> Option<locale::StartupLocale> {
+    locale::read_dsh_locale()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -27,7 +33,11 @@ pub fn run() {
                 window.app_handle().exit(0);
             }
         })
-        .invoke_handler(tauri::generate_handler![dsh_status, restart_dsh,])
+        .invoke_handler(tauri::generate_handler![
+            dsh_status,
+            restart_dsh,
+            startup_locale,
+        ])
         .setup(|app| {
             let menu = Menu::default(app.handle())?;
             app.set_menu(menu)?;

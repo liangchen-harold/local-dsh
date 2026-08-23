@@ -2,15 +2,16 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import { AboutSection } from './AboutSection.tsx'
 import { LocalModelsSection } from './LocalModelsSection.tsx'
+import type { LocalDshLocaleKey, LocalDshTranslate } from './locale.ts'
 
 type TabId = 'models' | 'about'
 
-const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
-  { id: 'models', label: '模型' },
-  { id: 'about', label: '关于' },
+const TABS: ReadonlyArray<{ id: TabId; label: LocalDshLocaleKey }> = [
+  { id: 'models', label: 'tab.models' },
+  { id: 'about', label: 'tab.about' },
 ]
 
-export function LocalDshSection(): JSX.Element {
+export function LocalDshSection({ t }: { t: LocalDshTranslate }): JSX.Element {
   const tabsId = useId()
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const [activeId, setActiveId] = useState<TabId>('models')
@@ -25,9 +26,9 @@ export function LocalDshSection(): JSX.Element {
 
   return <section className="localDshSection">
     <h2 className="localDshSection__heading">Local DSH</h2>
-    <p className="localDshSection__intro">管理 Local DSH 使用的模型和桌面运行环境。</p>
+    <p className="localDshSection__intro">{t('intro')}</p>
 
-    <div className="localDshSection__tabs" role="tablist" aria-label="Local DSH 设置">
+    <div className="localDshSection__tabs" role="tablist" aria-label={t('tabs.aria')}>
       {TABS.map((tab, index) => {
         const selected = tab.id === activeId
         return <button
@@ -65,7 +66,7 @@ export function LocalDshSection(): JSX.Element {
             setActiveId(nextTab.id)
             tabRefs.current[nextIndex]?.focus()
           }}
-        >{tab.label}</button>
+        >{t(tab.label)}</button>
       })}
     </div>
 
@@ -79,7 +80,7 @@ export function LocalDshSection(): JSX.Element {
         aria-labelledby={`${tabsId}-tab-${tab.id}`}
         hidden={!selected}
       >
-        {tab.id === 'models' ? <LocalModelsSection /> : <AboutSection />}
+        {tab.id === 'models' ? <LocalModelsSection t={t} /> : <AboutSection t={t} />}
       </div>
     })}
   </section>

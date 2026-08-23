@@ -4,7 +4,7 @@
     {
       "id": "qwen3.5-2b-q4-k-m",
       "label": "Qwen3.5 2B",
-      "description": "占用最小、启动最快，适合内存较小的电脑。",
+      "description": "Smallest footprint and fastest startup, ideal for computers with less memory.",
       "alias": "qwen3.5-2b",
       "files": [
         {
@@ -20,7 +20,7 @@
     {
       "id": "qwen3.5-4b-q4-k-m",
       "label": "Qwen3.5 4B",
-      "description": "速度与理解能力平衡，推荐大多数用户使用。",
+      "description": "A balance of speed and capability, recommended for most users.",
       "alias": "qwen3.5-4b",
       "files": [
         {
@@ -36,7 +36,7 @@
     {
       "id": "qwen3.5-9b-q4-k-m",
       "label": "Qwen3.5 9B",
-      "description": "理解能力更强，需要更多内存和更长的加载时间。",
+      "description": "More capable, with higher memory requirements and a longer startup time.",
       "alias": "qwen3.5-9b",
       "files": [
         {
