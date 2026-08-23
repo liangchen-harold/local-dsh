@@ -16,6 +16,18 @@ json_string() {
   sed -nE "s/^[[:space:]]*\"$key\"[[:space:]]*:[[:space:]]*\"([^\"]+)\".*/\1/p" "$file" | head -n 1
 }
 
+sha256_file() {
+  local file="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$file" | awk '{print $1}'
+  else
+    echo "sha256sum or shasum is required" >&2
+    return 1
+  fi
+}
+
 node_version="$(json_string "$runtime_package" node)"
 pnpm_spec="$(json_string "$runtime_package" packageManager)"
 pnpm_version="${pnpm_spec#pnpm@}"
@@ -51,7 +63,7 @@ else
     curl -fL --retry 3 --output "$archive.part" "https://nodejs.org/dist/v$node_version/$filename"
     mv "$archive.part" "$archive"
   fi
-  actual_sha="$(shasum -a 256 "$archive" | awk '{print $1}')"
+  actual_sha="$(sha256_file "$archive")"
   if [[ "$actual_sha" != "$expected_sha" ]]; then
     echo "Node archive checksum mismatch: expected $expected_sha, got $actual_sha" >&2
     exit 1
@@ -60,9 +72,15 @@ else
   rm -rf "$partial"
   mkdir -p "$partial"
   case "$filename" in
-    *.zip) tar -xf "$archive" -C "$partial" ;;
-    *.tar.gz) tar -xzf "$archive" -C "$partial" ;;
-    *.tar.xz) tar -xJf "$archive" -C "$partial" ;;
+    *.zip)
+      if ! command -v unzip >/dev/null 2>&1; then
+        echo "unzip is required to extract $filename" >&2
+        exit 1
+      fi
+      (cd "$download_dir" && unzip -q "$filename" -d "$partial")
+      ;;
+    *.tar.gz) (cd "$download_dir" && tar -xzf "$filename" -C "$partial") ;;
+    *.tar.xz) (cd "$download_dir" && tar -xJf "$filename" -C "$partial") ;;
     *) echo "unsupported Node archive: $filename" >&2; exit 1 ;;
   esac
   extracted="$(find "$partial" -mindepth 1 -maxdepth 1 -type d | head -n 1)"

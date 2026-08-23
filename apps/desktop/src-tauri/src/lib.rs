@@ -6,10 +6,12 @@ mod models;
 mod runtime;
 
 use dsh::{DshStatus, HostState};
+#[cfg(not(target_os = "windows"))]
 use tauri::{
-    AppHandle, Manager, RunEvent, Runtime as TauriRuntime, WindowEvent,
+    AppHandle, Runtime as TauriRuntime,
     menu::{AboutMetadata, HELP_SUBMENU_ID, Menu, MenuBuilder, SubmenuBuilder, WINDOW_SUBMENU_ID},
 };
+use tauri::{Manager, RunEvent, WindowEvent};
 
 #[tauri::command]
 fn dsh_status(state: tauri::State<'_, HostState>) -> DshStatus {
@@ -27,6 +29,7 @@ fn startup_locale() -> Option<locale::StartupLocale> {
     locale::read_dsh_locale()
 }
 
+#[cfg(not(target_os = "windows"))]
 fn application_menu<R: TauriRuntime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let config = app.config();
     let product_name = config.product_name.as_deref().unwrap_or("Local DSH");
@@ -129,8 +132,11 @@ pub fn run() {
             startup_locale,
         ])
         .setup(|app| {
-            let menu = application_menu(app.handle())?;
-            app.set_menu(menu)?;
+            #[cfg(not(target_os = "windows"))]
+            {
+                let menu = application_menu(app.handle())?;
+                app.set_menu(menu)?;
+            }
             dsh::start_in_background(app.handle().clone());
             Ok(())
         })

@@ -91,7 +91,7 @@ check: runtime dep ## 执行前端、Rust 和 runtime smoke checks
 dev: runtime dep ## 启动 Tauri，并热更新本地模型插件的 Host/Client bundle
 	@$(RUN) dev
 
-release-version-check: ## 要求 HEAD 带唯一 SemVer Tag 且工作区干净
+release-version-check: $(TOOLS_STAMP) ## 要求 HEAD 带唯一 SemVer Tag 且工作区干净
 	@$(RUN) release-version
 
 release-check: release-version-check ## 检查 macOS 发行版本、签名和公证环境变量

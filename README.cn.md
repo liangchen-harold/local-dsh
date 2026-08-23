@@ -63,6 +63,8 @@ Local DSH 将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness
 
 开发环境需要 Rust 1.85 或更高版本、GNU Make，以及 Tauri 2 对应平台的编译环境。Node.js 和 pnpm 会按照仓库锁定的版本自动准备。
 
+Windows 请从 Git Bash 运行 `make`，以使用 Git for Windows 提供的 Bash、curl、tar、unzip 和 `sha256sum`。
+
 ```bash
 git clone https://github.com/liangchen-harold/local-dsh.git
 cd local-dsh

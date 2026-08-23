@@ -21,6 +21,7 @@ import {
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { spawn, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
@@ -41,6 +42,12 @@ const buildDir = join(repo, '.build');
 const toolsDir = join(buildDir, 'tools', target);
 const nodeBin = join(toolsDir, 'node', target.startsWith('win32-') ? 'node.exe' : 'bin/node');
 const pnpmCli = join(toolsDir, 'pnpm', 'node_modules', 'pnpm', 'bin', 'pnpm.cjs');
+const pnpmWindowsFsArgs = target.startsWith('win32-')
+  ? ['--config.enable-global-virtual-store=false']
+  : [];
+const pnpmConfigArgs = target.startsWith('win32-')
+  ? ['--config.node-linker=hoisted']
+  : [];
 const runtimeBuildDir = join(buildDir, 'runtime', target);
 const payloadDir = join(runtimeBuildDir, 'payload');
 const llamaStageDir = join(buildDir, 'llama', target);
@@ -138,13 +145,42 @@ async function exists(path) {
   }
 }
 
+async function resetDirectory(path) {
+  await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await mkdir(path, { recursive: true });
+      return;
+    } catch (error) {
+      if (!['EACCES', 'EBUSY', 'EPERM'].includes(error?.code) || attempt === 39) throw error;
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+    }
+  }
+}
+
+async function renameWithRetry(source, destination) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rename(source, destination);
+      return;
+    } catch (error) {
+      if (!['EACCES', 'EBUSY', 'EPERM'].includes(error?.code) || attempt === 39) throw error;
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+    }
+  }
+}
+
 async function run(bin, runArgs, options = {}) {
   const printable = [bin, ...runArgs].map((value) => value.includes(' ') ? JSON.stringify(value) : value).join(' ');
   console.log(`> ${options.display ?? printable}`);
   return await new Promise((resolvePromise, reject) => {
     const child = spawn(bin, runArgs, {
       cwd: options.cwd ?? repo,
-      env: { ...process.env, ...options.env },
+      env: {
+        ...process.env,
+        PATH: [dirname(nodeBin), process.env.PATH ?? ''].join(delimiter),
+        ...options.env,
+      },
       stdio: options.capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
     });
     let stdout = '';
@@ -196,14 +232,14 @@ async function download(url, destination, expectedSha) {
 
 async function installDeps({ frozen = true } = {}) {
   const common = frozen ? ['install', '--frozen-lockfile'] : ['install', '--no-frozen-lockfile'];
-  await run(nodeBin, [pnpmCli, ...common, '--store-dir', join(buildDir, 'pnpm-store')], { cwd: repo });
+  await run(nodeBin, [pnpmCli, ...pnpmConfigArgs, ...common, '--store-dir', join(buildDir, 'pnpm-store')], { cwd: repo });
   const stamp = join(buildDir, 'stamps', target, 'dep.json');
   await mkdir(dirname(stamp), { recursive: true });
   await writeFile(stamp, `${JSON.stringify({ target, installedAt: new Date().toISOString() }, null, 2)}\n`);
 }
 
 async function buildPlugin({ check = false } = {}) {
-  await run(nodeBin, [pnpmCli, '--filter', '@local-dsh/local-dsh', check ? 'check' : 'build'], { cwd: repo });
+  await run(nodeBin, [pnpmCli, ...pnpmConfigArgs, '--filter', '@local-dsh/local-dsh', check ? 'check' : 'build'], { cwd: repo });
   if (!check) {
     const stamp = join(buildDir, 'stamps', target, 'plugin.json');
     await mkdir(dirname(stamp), { recursive: true });
@@ -263,7 +299,7 @@ function watchPlugin() {
 }
 
 async function lock() {
-  await run(nodeBin, [pnpmCli, 'install', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', join(buildDir, 'pnpm-store')], { cwd: repo });
+  await run(nodeBin, [pnpmCli, ...pnpmConfigArgs, 'install', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', join(buildDir, 'pnpm-store')], { cwd: repo });
   await run(nodeBin, [pnpmCli, 'install', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', join(buildDir, 'pnpm-store')], { cwd: runtimeSourceDir });
 }
 
@@ -279,7 +315,11 @@ async function stageLlama() {
   await rm(extracted, { recursive: true, force: true });
   await rm(staged, { recursive: true, force: true });
   await mkdir(extracted, { recursive: true });
-  await run('tar', ['-xf', archive, '-C', extracted]);
+  if (item.filename.endsWith('.zip')) {
+    await run('unzip', ['-q', item.filename, '-d', extracted], { cwd: dirname(archive) });
+  } else {
+    await run('tar', ['-xf', archive, '-C', extracted]);
+  }
   const serverName = target.startsWith('win32-') ? 'llama-server.exe' : 'llama-server';
   const server = await findFile(extracted, serverName);
   if (!server) throw new Error(`${serverName} not found in ${item.filename}`);
@@ -307,7 +347,7 @@ async function stageLlama() {
 }
 
 function isLlamaServerRuntimeFile(filename, serverName) {
-  if (filename === serverName || /^LICENSE(?:\.|$)/i.test(filename)) return true;
+  if (filename === serverName || /^LICENSE(?:[.-]|$)/i.test(filename)) return true;
   const lower = filename.toLowerCase();
   const isLibrary = target.startsWith('darwin-')
     ? lower.endsWith('.dylib')
@@ -317,6 +357,7 @@ function isLlamaServerRuntimeFile(filename, serverName) {
   if (!isLibrary) return false;
   return lower.startsWith('libggml')
     || lower.startsWith('ggml')
+    || lower === 'libomp.dll'
     || lower.startsWith('libllama-server')
     || lower.startsWith('llama-server')
     || lower.startsWith('libllama-common')
@@ -342,8 +383,18 @@ async function stageRuntime() {
     throw new Error('apps/desktop/packaging/runtime/pnpm-lock.yaml is missing; run make lock once');
   }
   const installDir = join(runtimeBuildDir, 'install');
-  await rm(installDir, { recursive: true, force: true });
-  await mkdir(installDir, { recursive: true });
+  const runtimeStoreCacheDir = join(runtimeBuildDir, '.pnpm-store');
+  const runtimeStoreDir = target.startsWith('win32-')
+    ? join(installDir, '.pnpm-store')
+    : join(buildDir, 'pnpm-store');
+  if (target.startsWith('win32-') && await exists(runtimeStoreDir)) {
+    await rm(runtimeStoreCacheDir, { recursive: true, force: true });
+    await rename(runtimeStoreDir, runtimeStoreCacheDir);
+  }
+  await resetDirectory(installDir);
+  if (target.startsWith('win32-') && await exists(runtimeStoreCacheDir)) {
+    await rename(runtimeStoreCacheDir, runtimeStoreDir);
+  }
   await cp(join(runtimeSourceDir, 'package.json'), join(installDir, 'package.json'));
   await cp(join(runtimeSourceDir, 'pnpm-lock.yaml'), join(installDir, 'pnpm-lock.yaml'));
   await cp(join(runtimeSourceDir, 'pnpm-workspace.yaml'), join(installDir, 'pnpm-workspace.yaml'));
@@ -353,7 +404,8 @@ async function stageRuntime() {
     '--prod',
     '--frozen-lockfile',
     '--config.node-linker=hoisted',
-    '--store-dir', join(buildDir, 'pnpm-store'),
+    ...pnpmWindowsFsArgs,
+    '--store-dir', runtimeStoreDir,
   ], { cwd: installDir });
 
   const partial = `${payloadDir}.partial-${process.pid}`;
@@ -372,6 +424,10 @@ async function stageRuntime() {
     join(installDir, 'node_modules'),
     join(partial, 'lib', 'node_modules'),
   );
+  if (target.startsWith('win32-')) {
+    await rm(runtimeStoreCacheDir, { recursive: true, force: true });
+    await rename(runtimeStoreDir, runtimeStoreCacheDir);
+  }
   await cp(join(toolsDir, 'pnpm', 'node_modules', 'pnpm'), join(partial, 'lib', 'node_modules', 'pnpm'), { recursive: true, dereference: false, preserveTimestamps: true, force: true, verbatimSymlinks: true });
   await pruneRuntimeDependencies(join(partial, 'lib', 'node_modules'));
   await cp(llamaStageDir, join(partial, 'tools', 'llama'), { recursive: true, dereference: false, preserveTimestamps: true, verbatimSymlinks: true });
@@ -438,8 +494,13 @@ async function stageRuntime() {
   await writeFile(join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   await assertNativeArtifactsMatchTarget(partial);
 
-  await rm(payloadDir, { recursive: true, force: true });
-  await rename(partial, payloadDir);
+  await rm(payloadDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 40,
+    retryDelay: 250,
+  });
+  await renameWithRetry(partial, payloadDir);
   console.log(`Runtime staged: ${runtimeId}`);
 }
 
@@ -660,16 +721,16 @@ async function checkRuntime() {
   const node = join(payloadDir, manifest.entries.node);
   const dsh = join(payloadDir, manifest.entries.dsh);
   const llama = join(payloadDir, manifest.entries.llamaServer);
-  const pnpm = join(payloadDir, 'bin', target.startsWith('win32-') ? 'pnpm.cmd' : 'pnpm');
+  const pnpm = join(payloadDir, manifest.entries.pnpm);
   const nodeVersion = (await run(node, ['--version'], { capture: true })).stdout.trim();
-  const pnpmVersion = (await run(pnpm, ['--version'], { capture: true })).stdout.trim();
+  const pnpmVersion = (await run(node, [pnpm, '--version'], { capture: true })).stdout.trim();
   const dshHelp = await run(node, [dsh, '--help'], { capture: true });
   if (!/DeepSeek|dsh/i.test(`${dshHelp.stdout}\n${dshHelp.stderr}`)) throw new Error('DSH help smoke test returned unexpected output');
   const llamaVersion = await run(llama, ['--version'], { capture: true });
   const pluginManifest = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'local-dsh', 'package.json');
   const pluginClient = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'local-dsh', 'lib', 'client.js');
   if (!(await exists(pluginManifest)) || !(await exists(pluginClient))) throw new Error('Local DSH plugin is missing from the runtime');
-  const profileHome = await mkdtemp(join(runtimeBuildDir, '.profile-check-'));
+  const profileHome = await mkdtemp(join(tmpdir(), 'local-dsh-profile-check-'));
   const profileDir = join(profileHome, 'profiles', 'local-dsh');
   await mkdir(profileDir, { recursive: true });
   await writeFile(join(profileDir, 'package.json'), `${JSON.stringify({
@@ -707,7 +768,10 @@ async function packRuntime() {
   await mkdir(runtimeBuildDir, { recursive: true });
   await rm(archivePath, { force: true });
   const env = { COPYFILE_DISABLE: '1', GZIP: '-n' };
-  await run('tar', ['-czf', archivePath, '-C', payloadDir, '.'], { env });
+  await run('tar', ['-czf', basename(archivePath), '-C', basename(payloadDir), '.'], {
+    cwd: runtimeBuildDir,
+    env,
+  });
   const archiveSha256 = await hashFile(archivePath);
   const archiveStat = await stat(archivePath);
   const outerManifest = {
@@ -735,17 +799,32 @@ function embeddedEnv() {
 async function tauri() {
   const subcommand = args.shift();
   if (!subcommand) throw new Error('tauri subcommand is required');
-  const tauriArgs = [pnpmCli, 'exec', 'tauri', subcommand, ...args];
-  if (subcommand === 'build' && releaseBuild) {
-    tauriArgs.push('--config', JSON.stringify({ version: releaseMetadata().bundleVersion }));
+  const tauriArgs = [pnpmCli, ...pnpmConfigArgs, 'exec', 'tauri', subcommand, ...args];
+  if (subcommand === 'build') {
+    const buildConfig = {};
+    if (releaseBuild) buildConfig.version = releaseMetadata().bundleVersion;
+    if (target.startsWith('win32-')) {
+      const tauriConfig = await json(join(tauriDir, 'tauri.conf.json'));
+      const bundleVersion = releaseBuild ? releaseMetadata().bundleVersion : tauriConfig.version;
+      buildConfig.mainBinaryName = `${tauriConfig.productName}_${bundleVersion}_${bundleArchitecture()}`;
+    }
+    if (Object.keys(buildConfig).length > 0) tauriArgs.push('--config', JSON.stringify(buildConfig));
   }
   await run(nodeBin, tauriArgs, { cwd: desktopDir, env: embeddedEnv() });
+}
+
+function bundleArchitecture() {
+  return target.endsWith('-arm64')
+    ? 'arm64'
+    : target.endsWith('-x64')
+      ? 'x64'
+      : target.slice(target.lastIndexOf('-') + 1);
 }
 
 async function builtDmgPath() {
   const tauriConfig = await json(join(tauriDir, 'tauri.conf.json'));
   const bundleVersion = releaseBuild ? releaseMetadata().bundleVersion : tauriConfig.version;
-  const bundleArch = target.endsWith('-arm64') ? 'aarch64' : target.endsWith('-x64') ? 'x64' : target.slice(target.lastIndexOf('-') + 1);
+  const bundleArch = target.endsWith('-arm64') ? 'aarch64' : bundleArchitecture();
   return {
     bundleArch,
     path: join(
@@ -801,7 +880,7 @@ async function dev() {
   const watcher = watchPlugin();
   console.log('Watching the local-model plugin; successful builds will hot-reload the managed DSH profile.');
   try {
-    await run(nodeBin, [pnpmCli, 'exec', 'tauri', 'dev', ...args], {
+    await run(nodeBin, [pnpmCli, ...pnpmConfigArgs, 'exec', 'tauri', 'dev', ...args], {
       cwd: desktopDir,
       env: {
         ...embeddedEnv(),

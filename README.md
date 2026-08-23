@@ -63,6 +63,8 @@ Models are downloaded on demand and are not included in the application package.
 
 The repository requires Rust 1.85 or newer, GNU Make, and the platform prerequisites for Tauri 2. Node.js and pnpm are bootstrapped at the versions pinned by the repository.
 
+On Windows, run `make` from Git Bash so the build uses the Bash, curl, tar, unzip, and `sha256sum` tools provided by Git for Windows.
+
 ```bash
 git clone https://github.com/liangchen-harold/local-dsh.git
 cd local-dsh
