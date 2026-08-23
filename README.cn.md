@@ -30,7 +30,7 @@ Local DSH 将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness
 - 模型、会话与推理数据保存在本机标准 DSH Home 中。
 - 使用原版 DSH 和插件生态。
 
-## 思考
+## 思考·设计哲学
 
 #### 要用适合的技术解决适合的问题
 
@@ -78,6 +78,15 @@ make build     构建当前平台的发行产物
 ```
 
 macOS 发行构建需要在 `Makefile.local` 中配置 Developer ID 签名与公证参数，参考 [`Makefile.local.example`](./Makefile.local.example)。
+
+发行构建必须来自带有 `v<major>.<minor>.<patch>` Tag 的干净提交：
+
+```bash
+git tag -a v0.1.0 -m "Local DSH v0.1.0"
+make build
+```
+
+`make build` 使用该 Tag 作为 Local DSH 版本；HEAD 没有有效发布 Tag 时，会在打包前失败。
 
 实现细节见[运行时打包设计](./docs/runtime-packaging.md)和 [Local DSH 插件设计](./docs/local-model-plugin.md)。
 

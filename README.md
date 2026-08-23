@@ -79,6 +79,15 @@ make build     Build the platform release artifacts
 
 On macOS, release builds require Developer ID signing and notarization values in `Makefile.local`; see [`Makefile.local.example`](./Makefile.local.example).
 
+A release build must come from a clean commit tagged with `v<major>.<minor>.<patch>`:
+
+```bash
+git tag -a v0.1.0 -m "Local DSH v0.1.0"
+make build
+```
+
+`make build` uses the Tag as the Local DSH version and fails before packaging when HEAD has no valid release Tag.
+
 Implementation details are documented in [Runtime Packaging](./docs/runtime-packaging.md) and [Local DSH Plugin](./docs/local-model-plugin.md).
 
 ## License

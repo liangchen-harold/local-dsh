@@ -21,10 +21,10 @@ llama.cpp 服务方案，并明确 Makefile、构建脚本、Tauri Host 和 DSH 
    llama.cpp 动态库及其生产依赖；模型 GGUF 不进入安装包，由用户按需下载。
 2. 构建时先在仓库的生成目录中准备一个可独立运行的 runtime payload；它是打包阶段唯一允许使用的运行时来源。
 3. runtime payload 压缩成单个归档文件，通过 Rust `include_bytes!` 编译进 Tauri 主程序。
-4. 应用构建版本沿用参考项目的 Git 版本格式：`<branch>-<YYYYMMDD>-<short-sha>`。用户首次
-   启动或构建版本变化时，将归档原子解压到应用数据目录；版本一致的后续启动直接复用。DSH
-   设置的 `Local DSH` 分区在“关于”Tab 显示同一个编译期版本，并列出当前内置 DSH、llama.cpp、
-   Node.js 和 pnpm 版本。
+4. 开发构建版本使用 `<branch>-<YYYYMMDD>-<short-sha>`；发行构建必须位于干净工作区中，并由
+   HEAD 上唯一的 `v<major>.<minor>.<patch>` Tag 定义版本。用户首次启动或构建版本变化时，将归档
+   原子解压到应用数据目录；版本一致的后续启动直接复用。原生“关于”面板和 DSH 设置的
+   `Local DSH` 分区显示同一个编译期版本，后者同时列出内置 DSH、llama.cpp、Node.js 和 pnpm 版本。
 5. DSH 程序文件和用户数据分离。程序文件位于版本化 runtime 目录；配置、凭据、会话、插件和
    桌面端下载的模型使用 DSH 标准 Home：优先继承 `DSH_HOME`，未设置时使用 `~/.dsh`。
 6. 不把构建机的系统 Node、全局 pnpm、全局 pnpm store 或现有 `node_modules` 直接带入安装包。
@@ -102,10 +102,17 @@ macOS 和 Linux 使用相同的相对结构，根目录分别由 Tauri 的 `app_
 SHA-256、解压到临时目录、验证入口，并原子替换目标 runtime。启动页也只在这个分支显示
 “正在解压内置运行环境”，缓存命中时显示“正在准备本地运行环境”。
 
-Git 构建版本在 `make dev`、`make build` 和 `make check` 启动时从仓库 HEAD 计算一次，通过
-`LOCAL_DSH_BUILD_VERSION` 注入 Rust 编译。格式和参考项目一致：分支名、HEAD 提交日期和 8 位
-提交哈希分别组成 `<branch>-<YYYYMMDD>-<short-sha>`；工作区是否 dirty 不改变版本。Tauri、Cargo
-和 package.json 中的 `0.1.0` 等 SemVer 继续用于平台包元数据，不作为用户看到的构建标识。
+Git 构建版本通过 `LOCAL_DSH_BUILD_VERSION` 注入 Rust 编译，是原生“关于”面板、插件“关于”Tab
+和 runtime 安装标记的共同版本来源：
+
+- `make dev` 和 `make check` 使用分支名、HEAD 提交日期和 8 位提交哈希组成
+  `<branch>-<YYYYMMDD>-<short-sha>`；工作区是否 dirty 不改变开发版本。
+- `make build` 只接受干净工作区，并要求 HEAD 恰好带一个符合 `v<major>.<minor>.<patch>` 的发布
+  Tag。应用内保留 `v` 前缀，例如 `v0.1.0`；Tauri 构建配置在命令行覆盖为平台包元数据需要的
+  `0.1.0`，DMG 文件名和 `Info.plist` 使用同一个 SemVer。
+- HEAD 没有发布 Tag、Tag 格式不正确、同一提交存在多个发布 Tag或 Tag 后存在未提交改动时，
+  release check 在 runtime 签名和 Tauri 打包前失败。Cargo 和内部 npm 包的版本仍表达各组件元数据，
+  不作为用户看到的 Local DSH 发行版本。
 
 DSH 数据不放在上述产品私有目录。应用遵循 DSH 标准 Home 解析规则：
 
@@ -429,12 +436,13 @@ dep -> check -> runtime -> build-tauri
 ```
 
 `build-tauri` 将 runtime archive 的绝对路径作为环境变量传入 Cargo/Tauri。release 构建没有
-archive、manifest 不匹配或 runtime smoke 未通过时必须失败。
+archive、manifest 不匹配或 runtime smoke 未通过时必须失败。`make build` 还要求干净工作区的
+HEAD 带唯一 `v<major>.<minor>.<patch>` Tag，并用该 Tag 覆盖 Tauri 平台包版本。
 
 平台产物：
 
 - Windows：`tauri build --no-bundle`，发布签名后的单 EXE；
-- macOS：`make build` 生成 portable Mach-O，`make dmg` 通过 `--bundles app,dmg` 同时保留 `.app` 和 `.dmg`；
+- macOS：`make build` 通过 `--bundles app,dmg` 同时生成、签名并公证 `.app` 和 `.dmg`；
 - Linux：第一阶段生成 AppImage，后续按需要增加 deb/rpm。
 
 ### 8.12 清理目标

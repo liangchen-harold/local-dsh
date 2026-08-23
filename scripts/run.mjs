@@ -45,7 +45,8 @@ const runtimeSignStamp = join(payloadDir, '.signed.json');
 const nodeEntitlementsPath = join(repo, 'src-tauri', 'entitlements', 'node-runtime.plist');
 const pluginDir = join(repo, 'packages', 'local-dsh');
 const pluginDevPatch = join(pluginDir, 'dev-hmr.patch.yml');
-const buildVersion = appBuildVersion();
+const releaseBuild = process.env.LOCAL_DSH_RELEASE_BUILD === '1';
+let cachedReleaseMetadata;
 
 function gitOutput(arguments_) {
   const result = spawnSync('git', arguments_, {
@@ -63,7 +64,7 @@ function sanitizeVersionPart(value) {
     .replace(/^-+|-+$/g, '');
 }
 
-function appBuildVersion() {
+function developmentBuildVersion() {
   const branch = sanitizeVersionPart(
     gitOutput(['symbolic-ref', '--short', '-q', 'HEAD'])
       ?? process.env.GITHUB_HEAD_REF
@@ -77,6 +78,40 @@ function appBuildVersion() {
     gitOutput(['rev-parse', '--short=8', 'HEAD']) ?? 'unknown',
   ) || 'unknown';
   return `${branch}-${commitDate}-${revision}`;
+}
+
+function releaseMetadata() {
+  if (cachedReleaseMetadata) return cachedReleaseMetadata;
+  const tags = (gitOutput(['tag', '--points-at', 'HEAD']) ?? '')
+    .split('\n')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const releaseTags = tags.filter((tag) => /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag));
+  if (releaseTags.length === 0) {
+    const found = tags.length > 0 ? ` Found: ${tags.join(', ')}.` : '';
+    throw new Error(`release build requires a v<major>.<minor>.<patch> tag on HEAD.${found}`);
+  }
+  if (releaseTags.length > 1) {
+    throw new Error(`release build requires exactly one release tag on HEAD; found: ${releaseTags.join(', ')}`);
+  }
+  const worktree = spawnSync('git', ['status', '--porcelain=v1', '--untracked-files=normal'], {
+    cwd: repo,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (worktree.status !== 0) {
+    throw new Error(`failed to inspect Git worktree: ${worktree.stderr.trim() || `git exited with ${worktree.status}`}`);
+  }
+  if (worktree.stdout.trim()) {
+    throw new Error('release build requires a clean Git worktree; commit or remove local changes after tagging');
+  }
+  const tag = releaseTags[0];
+  cachedReleaseMetadata = { tag, bundleVersion: tag.slice(1) };
+  return cachedReleaseMetadata;
+}
+
+function appBuildVersion() {
+  return releaseBuild ? releaseMetadata().tag : developmentBuildVersion();
 }
 
 function hostTarget() {
@@ -687,7 +722,7 @@ function embeddedEnv() {
     DSH_RUNTIME_ARCHIVE_PATH: archivePath,
     DSH_RUNTIME_MANIFEST_PATH: outerManifestPath,
     DSH_MODEL_CATALOG_PATH: join(repo, 'catalog', 'models.json'),
-    LOCAL_DSH_BUILD_VERSION: buildVersion,
+    LOCAL_DSH_BUILD_VERSION: appBuildVersion(),
     PATH: [join(toolsDir, 'pnpm', 'node_modules', '.bin'), dirname(nodeBin), process.env.PATH ?? ''].join(delimiter),
   };
 }
@@ -695,11 +730,16 @@ function embeddedEnv() {
 async function tauri() {
   const subcommand = args.shift();
   if (!subcommand) throw new Error('tauri subcommand is required');
-  await run(nodeBin, [pnpmCli, 'exec', 'tauri', subcommand, ...args], { cwd: repo, env: embeddedEnv() });
+  const tauriArgs = [pnpmCli, 'exec', 'tauri', subcommand, ...args];
+  if (subcommand === 'build' && releaseBuild) {
+    tauriArgs.push('--config', JSON.stringify({ version: releaseMetadata().bundleVersion }));
+  }
+  await run(nodeBin, tauriArgs, { cwd: repo, env: embeddedEnv() });
 }
 
 async function builtDmgPath() {
   const tauriConfig = await json(join(repo, 'src-tauri', 'tauri.conf.json'));
+  const bundleVersion = releaseBuild ? releaseMetadata().bundleVersion : tauriConfig.version;
   const bundleArch = target.endsWith('-arm64') ? 'aarch64' : target.endsWith('-x64') ? 'x64' : target.slice(target.lastIndexOf('-') + 1);
   return {
     bundleArch,
@@ -710,7 +750,7 @@ async function builtDmgPath() {
       'release',
       'bundle',
       'dmg',
-      `${tauriConfig.productName}_${tauriConfig.version}_${bundleArch}.dmg`,
+      `${tauriConfig.productName}_${bundleVersion}_${bundleArch}.dmg`,
     ),
   };
 }
@@ -801,6 +841,15 @@ const commands = {
   check,
   dev,
   tauri,
+  'release-version': () => {
+    try {
+      const release = releaseMetadata();
+      console.log(`Release version: ${release.tag} (Tauri bundle version ${release.bundleVersion})`);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+  },
   'dmg-notarize': notarizeDmg,
   'website-dmg': copyWebsiteDmg,
   'clean-runtime': () => clean('runtime'),
