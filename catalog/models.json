@@ -59,21 +59,21 @@
       ]
     },
     {
-      "id": "qwen3.5-27b-q4-k-m",
-      "label": "Qwen3.5 27B",
+      "id": "qwen3.8-27b-ud-q4-k-m",
+      "label": "Qwen3.8 27B",
       "description": "For computers with at least 32 GB of memory.",
-      "alias": "qwen3.5-27b",
+      "alias": "qwen3.8-27b",
       "files": [
         {
           "role": "model",
           "fileName": "model.gguf",
-          "sourceFileName": "Qwen3.5-27B-Q4_K_M.gguf",
+          "sourceFileName": "Qwen3.8-27B-UD-Q4_K_M.gguf",
           "sources": {
-            "huggingFace": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/main/Qwen3.5-27B-Q4_K_M.gguf",
-            "modelScope": "https://modelscope.cn/models/unsloth/Qwen3.5-27B-GGUF/resolve/master/Qwen3.5-27B-Q4_K_M.gguf"
+            "huggingFace": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4ca720788d1e01f1bff70c033e0d0028fd02e502/Qwen3.8-27B-UD-Q4_K_M.gguf",
+            "modelScope": "https://modelscope.cn/models/unsloth/Qwen3.8-27B-GGUF/resolve/ba7608d4e5e1f3ea3d016cebd1c972c42686e9da/Qwen3.8-27B-UD-Q4_K_M.gguf"
           },
-          "size": 16740812704,
-          "sha256": "84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806"
+          "size": 16464440224,
+          "sha256": "322e194ff79741c7baa497c240f677f54b201b0efab44ca8e50f122b39123482"
         }
       ]
     }

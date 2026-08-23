@@ -9,7 +9,7 @@ const MODEL_DESCRIPTION_KEYS: Readonly<Record<string, LocalDshLocaleKey>> = {
   'qwen3.5-2b-q4-k-m': 'model.qwen3.5-2b-q4-k-m.description',
   'qwen3.5-4b-q4-k-m': 'model.qwen3.5-4b-q4-k-m.description',
   'qwen3.5-9b-q4-k-m': 'model.qwen3.5-9b-q4-k-m.description',
-  'qwen3.5-27b-q4-k-m': 'model.qwen3.5-27b-q4-k-m.description',
+  'qwen3.8-27b-ud-q4-k-m': 'model.qwen3.8-27b-ud-q4-k-m.description',
 }
 
 function bytes(value: number): string {
