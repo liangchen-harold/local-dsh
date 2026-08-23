@@ -6,7 +6,7 @@
   "packageManager": "pnpm@11.22.0",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/render-locales.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {

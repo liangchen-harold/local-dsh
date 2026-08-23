@@ -16,6 +16,9 @@
 - Responsive layout has exactly two width modes: desktop uses two columns; at 980px and below, content stacks vertically and may scroll.
 - In the stacked mode, the header, hero, and product preview span the full viewport width with one consistent 20px inner gutter. Do not cap them inside a narrower centered container.
 - Only platforms with an available build are shown; currently this is macOS.
+- Keep one source HTML structure. The production build renders the Chinese homepage at `/` and the English homepage at `/en/`; do not maintain duplicated source pages.
+- Language choices are crawlable links between the two static URLs. Each built page has localized visible copy, product screenshot, title, description, social metadata, canonical URL, structured data, and reciprocal `hreflang` links.
+- The short hero description identifies Local DSH as a local AI Agent client built on DeepSeek Harness and mentions its built-in Agent Loop and on-device inference without turning the hero into a keyword list.
 
 ## Color tokens
 

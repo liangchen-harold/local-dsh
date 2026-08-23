@@ -1,67 +1,9 @@
 import './styles.css';
 import { initAnalytics } from './analytics.js';
+import { localeFromPath, translations } from './locales.js';
 import { initShaderBackground } from './shader-background.js';
 
 initAnalytics();
-
-const translations = {
-  zh: {
-    title: 'Local DSH — 本地运行的 DeepSeek Harness',
-    descriptionMeta: 'Local DSH 是基于 DeepSeek Harness 构建、支持端侧模型推理的开源桌面客户端。',
-    disclaimerButtonLabel: '查看社区项目说明',
-    disclaimerText: 'Local DSH 是由社区独立维护的开源项目，非 DeepSeek 官方产品，与 DeepSeek 无隶属或背书关系。',
-    description: '基于 DeepSeek Harness 构建的开源本地客户端。\u200B无需\u200B复杂配置，\u200B下载即运行。\u200B支持端侧模型推理，\u200B数据不出本地。',
-    downloadMacos: '下载 macOS 版',
-    benefitsLabel: 'Local DSH 优势',
-    benefitLocal: '端侧模型加速',
-    benefitReady: '无需配置环境',
-    benefitOpen: '兼容 DSH 插件',
-    previewLabel: 'Local DSH 产品界面预览',
-    newChat: '新对话',
-    recent: '最近',
-    conversationOne: '规划本地开发环境',
-    conversationTwo: '整理项目说明',
-    settings: '设置',
-    workspace: '本地工作区',
-    privateSession: '私人会话',
-    modelReady: '本地模型已就绪',
-    welcomeTitle: '今天想一起完成什么？',
-    welcomeDescription: '在自己的电脑上，与 DeepSeek 安全、流畅地协作。',
-    suggestionOne: '分析一个项目',
-    suggestionTwo: '编写和解释代码',
-    composerPlaceholder: '向 Local DSH 发送消息…',
-    languageMenuLabel: '选择语言',
-    downloadPending: '下载文件还未接入，这一版先确认视觉方向。',
-  },
-  en: {
-    title: 'Local DSH — DeepSeek Harness, running locally',
-    descriptionMeta: 'Local DSH is an open-source desktop client built on DeepSeek Harness with on-device model inference.',
-    disclaimerButtonLabel: 'View community project notice',
-    disclaimerText: 'Local DSH is an independently maintained open-source community project. It is not an official DeepSeek product and has no affiliation with or endorsement from DeepSeek.',
-    description: 'An open-source local client built on DeepSeek Harness. No complex setup—just download and run. Supports on-device model inference, so your data stays local.',
-    downloadMacos: 'Download macOS',
-    benefitsLabel: 'Local DSH benefits',
-    benefitLocal: 'On-device model acceleration',
-    benefitReady: 'Zero environment setup',
-    benefitOpen: 'Works with DSH plugins',
-    previewLabel: 'Local DSH product interface preview',
-    newChat: 'New chat',
-    recent: 'RECENT',
-    conversationOne: 'Plan a local dev setup',
-    conversationTwo: 'Organize project notes',
-    settings: 'Settings',
-    workspace: 'Local workspace',
-    privateSession: 'Private session',
-    modelReady: 'LOCAL MODEL READY',
-    welcomeTitle: 'What would you like to build?',
-    welcomeDescription: 'Work with DeepSeek smoothly and privately on your own machine.',
-    suggestionOne: 'Analyze a project',
-    suggestionTwo: 'Write and explain code',
-    composerPlaceholder: 'Message Local DSH…',
-    languageMenuLabel: 'Select language',
-    downloadPending: 'Download files are not connected yet. This build is for visual review.',
-  },
-};
 
 const languageToggle = document.querySelector('#language-toggle');
 const languagePicker = document.querySelector('.language-picker');
@@ -73,18 +15,14 @@ const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)
 const disclaimer = document.querySelector('.disclaimer');
 const disclaimerTrigger = document.querySelector('#disclaimer-trigger');
 const shaderBackground = document.querySelector('#shader-background');
-const previewImage = document.querySelector('#app-screenshot');
 
-let locale = localStorage.getItem('local-dsh-locale');
-if (!translations[locale]) {
-  locale = navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
-}
+let locale = localeFromPath(window.location.pathname);
 
 function applyLocale(nextLocale) {
   locale = nextLocale;
   const copy = translations[locale];
 
-  document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+  document.documentElement.lang = copy.lang;
   document.title = copy.title;
   descriptionMeta.setAttribute('content', copy.descriptionMeta);
 
@@ -103,14 +41,14 @@ function applyLocale(nextLocale) {
     if (copy[key]) element.setAttribute('alt', copy[key]);
   });
 
-  previewImage.src = locale === 'zh'
-    ? '/assets/screenshot-cn-ns.png'
-    : '/assets/screenshot-en-ns.png';
+  document.querySelectorAll('[data-i18n-src]').forEach((element) => {
+    const key = element.dataset.i18nSrc;
+    if (copy[key]) element.setAttribute('src', copy[key]);
+  });
 
   languageOptions.forEach((option) => {
     option.setAttribute('aria-checked', String(option.dataset.locale === locale));
   });
-  localStorage.setItem('local-dsh-locale', locale);
 }
 
 function setLanguageMenuOpen(isOpen, focusTarget) {
@@ -135,9 +73,11 @@ languageToggle.addEventListener('keydown', (event) => {
 languageOptions.forEach((option) => {
   option.addEventListener('click', (event) => {
     event.stopPropagation();
-    applyLocale(option.dataset.locale);
     setLanguageMenuOpen(false);
-    languageToggle.focus();
+    if (option.dataset.locale === locale) {
+      event.preventDefault();
+      languageToggle.focus();
+    }
   });
 });
 
