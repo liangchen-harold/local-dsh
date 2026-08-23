@@ -18,6 +18,16 @@ export interface ModelStatus {
   downloading: boolean
   totalSize: number
   progress?: DownloadProgress
+  hardwareStatus: 'recommended' | 'available' | 'discouraged' | 'unknown'
+  minimumCapacityGiB?: number
+}
+
+export interface HardwareRecommendation {
+  platform: string
+  backend?: string
+  capacityMetric?: 'unifiedMemoryGiB' | 'dedicatedVramGiB'
+  capacityGiB?: number
+  recommendedModelId?: string
 }
 
 export interface LlamaStatus {
@@ -39,6 +49,7 @@ export interface LocalDshVersions {
 
 export interface LocalModelState {
   models: ModelStatus[]
+  hardware: HardwareRecommendation
   llama: LlamaStatus
   providerReady: boolean
   versions: LocalDshVersions

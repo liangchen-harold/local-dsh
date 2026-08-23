@@ -35,6 +35,9 @@ const zh = {
   'service.starting': '正在加载 {model}…',
   'service.failed': 'Local DSH 服务启动失败。',
   'service.stopped': '未启动；启动模型后会自动设为 DSH 新会话的默认模型。',
+  'hardware.requiresUnifiedMemory': '建议至少 {memory} GB 内存',
+  'hardware.requiresVram': '建议至少 {memory} GB 显存',
+  'hardware.unsuitable': '不适合当前设备',
   'file.model': '模型文件',
   'file.other': '文件',
   'source.huggingFace': 'Hugging Face',
@@ -56,13 +59,14 @@ const zh = {
   'badge.inUse': '使用中',
   'badge.starting': '启动中',
   'badge.installed': '已安装',
+  'badge.recommended': '推荐',
   'action.switch': '切换使用',
   'action.cancel': '取消',
   'action.download': '下载',
   'model.qwen3.5-2b-q4-k-m.description': '能力非常有限，仅供体验，请勿用于实际工作。',
   'model.qwen3.5-4b-q4-k-m.description': '适合资源受限的电脑，或没有 GPU 的 Windows 电脑使用。',
-  'model.qwen3.5-9b-q4-k-m.description': 'Apple M1 及以上处理器的 Mac，以及配有 NVIDIA 显卡的 Windows 电脑，推荐使用此版本。',
-  'model.qwen3.8-27b-ud-q4-k-m.description': '适合内存为 32GB 及以上的电脑使用。',
+  'model.qwen3.5-9b-q4-k-m.description': '兼顾能力与速度，适合大多数本地 Coding 工作。',
+  'model.qwen3.8-27b-ud-q4-k-m.description': '能力更强，适合处理复杂 Coding 工作。',
 } as const
 
 export type LocalDshLocaleKey = keyof typeof zh
@@ -106,6 +110,9 @@ const en = {
   'service.starting': 'Loading {model}…',
   'service.failed': 'Local DSH Service failed to start.',
   'service.stopped': 'Not running. Starting a model automatically makes it the default for new DSH sessions.',
+  'hardware.requiresUnifiedMemory': 'At least {memory} GB of memory is recommended',
+  'hardware.requiresVram': 'At least {memory} GB of VRAM is recommended',
+  'hardware.unsuitable': 'Not recommended for this device',
   'file.model': 'model file',
   'file.other': 'file',
   'source.huggingFace': 'Hugging Face',
@@ -127,13 +134,14 @@ const en = {
   'badge.inUse': 'In use',
   'badge.starting': 'Starting',
   'badge.installed': 'Installed',
+  'badge.recommended': 'Recommended',
   'action.switch': 'Use this model',
   'action.cancel': 'Cancel',
   'action.download': 'Download',
   'model.qwen3.5-2b-q4-k-m.description': 'Very limited capability. For trying Local DSH only; do not use it for real work.',
   'model.qwen3.5-4b-q4-k-m.description': 'For resource-constrained computers or Windows computers without a GPU.',
-  'model.qwen3.5-9b-q4-k-m.description': 'Recommended for Macs with Apple M1 or newer processors and Windows computers with NVIDIA GPUs.',
-  'model.qwen3.8-27b-ud-q4-k-m.description': 'For computers with at least 32 GB of memory.',
+  'model.qwen3.5-9b-q4-k-m.description': 'Balances capability and speed for most local coding work.',
+  'model.qwen3.8-27b-ud-q4-k-m.description': 'More capable for complex coding work.',
 } as const satisfies Record<LocalDshLocaleKey, string>
 
 export const dictionaries = { zh, en } satisfies Record<'zh' | 'en', LocaleDictOf<typeof LOCALE_NS>>

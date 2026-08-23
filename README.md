@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://localdsh.com">Website</a> ·
-  <a href="https://localdsh.com/assets/local-dsh_aarch64.dmg">Download for macOS</a> ·
+  <a href="https://github.com/liangchen-harold/local-dsh/releases">Download for macOS</a> ·
   <a href="./docs/runtime-packaging.md">Documentation</a>
 </p>
 
@@ -55,7 +55,7 @@ Local DSH brings the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-
 
 ## Download
 
-The current public build supports macOS on Apple silicon. Download the signed and notarized DMG from [localdsh.com](https://localdsh.com).
+The current public build supports macOS on Apple silicon. Download the signed and notarized DMG from [GitHub Releases](https://github.com/liangchen-harold/local-dsh/releases).
 
 Models are downloaded on demand and are not included in the application package.
 

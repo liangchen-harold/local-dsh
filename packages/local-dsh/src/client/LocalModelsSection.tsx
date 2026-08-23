@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { type DownloadProgress, type LlamaStatus, type LocalModelState, type ModelStatus, request } from './api.ts'
+import { type DownloadProgress, type HardwareRecommendation, type LlamaStatus, type LocalModelState, type ModelStatus, request } from './api.ts'
 import type { LocalDshLocaleKey, LocalDshTranslate } from './locale.ts'
 
 type ErrorKey = 'error.stateLoad' | 'error.download' | 'error.cancel' | 'error.switch'
@@ -109,6 +109,16 @@ function modelDescription(model: ModelStatus, t: LocalDshTranslate): string {
   return key === undefined ? model.description : t(key)
 }
 
+function hardwareWarningText(model: ModelStatus, hardware: HardwareRecommendation, t: LocalDshTranslate): string {
+  if (model.minimumCapacityGiB === undefined) return t('hardware.unsuitable')
+  return t(
+    hardware.capacityMetric === 'dedicatedVramGiB'
+      ? 'hardware.requiresVram'
+      : 'hardware.requiresUnifiedMemory',
+    { memory: model.minimumCapacityGiB },
+  )
+}
+
 export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element {
   const [state, setState] = useState<LocalModelState | null>(null)
   const [pending, setPending] = useState<string | null>(null)
@@ -160,12 +170,17 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
       {(state?.models ?? []).map((model) => {
         const isRunning = runningId === model.id && state?.llama.state === 'ready'
         const isStarting = runningId === model.id && state?.llama.state === 'starting'
-        return <li className="localDshModels__card" key={model.id}>
+        const discouraged = model.hardwareStatus === 'discouraged'
+        return <li className="localDshModels__card" data-hardware-status={model.hardwareStatus} key={model.id}>
           <div className="localDshModels__cardHead">
             <h3>{model.label}</h3>
-            <span className="localDshModels__badge">{isRunning ? t('badge.inUse') : isStarting ? t('badge.starting') : model.installed ? t('badge.installed') : bytes(model.totalSize)}</span>
+            <span className="localDshModels__badges">
+              {model.hardwareStatus === 'recommended' && <span className="localDshModels__badge localDshModels__badge--recommended">{t('badge.recommended')}</span>}
+              <span className="localDshModels__badge">{isRunning ? t('badge.inUse') : isStarting ? t('badge.starting') : model.installed ? t('badge.installed') : bytes(model.totalSize)}</span>
+            </span>
           </div>
           <p className="localDshModels__muted">{modelDescription(model, t)}</p>
+          {discouraged && <p className="localDshModels__hardwareWarning">{hardwareWarningText(model, state?.hardware ?? { platform: 'unknown' }, t)}</p>}
           {model.downloading && model.progress !== undefined && <div className="localDshModels__progressGroup">
             <ProgressRow
               t={t}
@@ -180,7 +195,7 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
               ? <button disabled={busy || isRunning} onClick={() => { void act(`ensure:${model.id}`, '/llama/ensure', 'error.switch', model.id) }}>{isRunning ? t('badge.inUse') : isStarting ? t('badge.starting') : t('action.switch')}</button>
               : model.downloading
                 ? <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act(`cancel:${model.id}`, '/download/cancel', 'error.cancel', model.id) }}>{t('action.cancel')}</button>
-                : <button disabled={pending !== null} onClick={() => { void act(`download:${model.id}`, '/download', 'error.download', model.id) }}>{t('action.download')}</button>}
+                : <button disabled={pending !== null || discouraged} onClick={() => { void act(`download:${model.id}`, '/download', 'error.download', model.id) }}>{t('action.download')}</button>}
           </div>
         </li>
       })}

@@ -28,6 +28,13 @@ interface BridgeReply {
 
 interface BridgeState {
   models: unknown[]
+  hardware: {
+    platform: string
+    backend?: string
+    capacityMetric?: 'unifiedMemoryGiB' | 'dedicatedVramGiB'
+    capacityGiB?: number
+    recommendedModelId?: string
+  }
   llama: LlamaStatus
   versions: {
     localDsh: string

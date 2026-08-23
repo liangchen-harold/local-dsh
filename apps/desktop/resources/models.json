@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "models": [
     {
       "id": "qwen3.5-2b-q4-k-m",
@@ -77,5 +77,89 @@
         }
       ]
     }
-  ]
+  ],
+  "hardwareMatrix": {
+    "macos": {
+      "metal": {
+        "capacityMetric": "unifiedMemoryGiB",
+        "tiers": [
+          {
+            "minCapacityGiB": 8,
+            "recommendedModelId": "qwen3.5-4b-q4-k-m",
+            "models": {
+              "qwen3.5-2b-q4-k-m": {
+                "contextWindow": 131072
+              },
+              "qwen3.5-4b-q4-k-m": {
+                "contextWindow": 65536
+              }
+            }
+          },
+          {
+            "minCapacityGiB": 16,
+            "recommendedModelId": "qwen3.5-9b-q4-k-m",
+            "models": {
+              "qwen3.5-2b-q4-k-m": {
+                "contextWindow": 262144
+              },
+              "qwen3.5-4b-q4-k-m": {
+                "contextWindow": 131072
+              },
+              "qwen3.5-9b-q4-k-m": {
+                "contextWindow": 131072
+              }
+            }
+          },
+          {
+            "minCapacityGiB": 32,
+            "recommendedModelId": "qwen3.8-27b-ud-q4-k-m",
+            "models": {
+              "qwen3.5-2b-q4-k-m": {
+                "contextWindow": 262144
+              },
+              "qwen3.5-4b-q4-k-m": {
+                "contextWindow": 262144
+              },
+              "qwen3.5-9b-q4-k-m": {
+                "contextWindow": 262144
+              },
+              "qwen3.8-27b-ud-q4-k-m": {
+                "contextWindow": 65536
+              }
+            }
+          },
+          {
+            "minCapacityGiB": 48,
+            "recommendedModelId": "qwen3.8-27b-ud-q4-k-m",
+            "models": {
+              "qwen3.5-2b-q4-k-m": {
+                "contextWindow": 262144
+              },
+              "qwen3.5-4b-q4-k-m": {
+                "contextWindow": 262144
+              },
+              "qwen3.5-9b-q4-k-m": {
+                "contextWindow": 262144
+              },
+              "qwen3.8-27b-ud-q4-k-m": {
+                "contextWindow": 262144
+              }
+            }
+          }
+        ]
+      }
+    },
+    "windows": {
+      "cuda": {
+        "capacityMetric": "dedicatedVramGiB",
+        "tiers": []
+      }
+    },
+    "linux": {
+      "cuda": {
+        "capacityMetric": "dedicatedVramGiB",
+        "tiers": []
+      }
+    }
+  }
 }

@@ -39,6 +39,7 @@ impl ControlBridge {
 #[serde(rename_all = "camelCase")]
 struct ControlState {
     models: Vec<models::ModelStatus>,
+    hardware: models::HardwareRecommendation,
     llama: models::LlamaStatus,
     versions: ControlVersions,
 }
@@ -163,8 +164,10 @@ fn dispatch(
                 .expect("runtime state poisoned")
                 .clone()
                 .ok_or_else(|| AppError::Message("Local DSH runtime is unavailable".into()))?;
+            let catalog = models::model_catalog(app)?;
             let state = ControlState {
-                models: models::model_catalog(app)?,
+                models: catalog.models,
+                hardware: catalog.hardware,
                 llama: models::llama_status(app),
                 versions: ControlVersions {
                     local_dsh: crate::runtime::APP_BUILD_VERSION,

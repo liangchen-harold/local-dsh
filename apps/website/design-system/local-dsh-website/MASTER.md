@@ -63,7 +63,7 @@ Circles are reserved for status dots, ambient fields, window controls, and the c
 ### Download buttons
 
 - Show only currently available platform builds; use one compact macOS button for now.
-- The Apple silicon macOS button links directly to `/assets/local-dsh_aarch64.dmg`; replace that generated file when publishing a new package without changing the stable download URL.
+- The Apple silicon macOS button links directly to the original Tauri DMG filename under `/assets/`; update the versioned filename when publishing a new package.
 - Track download clicks as the Umami `file-download` event with `file` and `platform` properties. Track the header repository link as `outbound-link` with GitHub destination and repository properties.
 - Use content-driven width with compact `8px 16px` padding; keep a minimum height of 50px for a comfortable target.
 - Each button uses a reversed white surface with dark text.

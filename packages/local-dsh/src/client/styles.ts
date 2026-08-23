@@ -120,6 +120,15 @@ export const styles = String.raw`
   flex-direction: column;
   gap: 8px;
 }
+.localDshModels__card[data-hardware-status="discouraged"] {
+  opacity: .52;
+}
+.localDshModels__badges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .localDshModels__badge {
   border: 1px solid var(--dsw-alias-border-l3);
   border-radius: 5px;
@@ -127,6 +136,16 @@ export const styles = String.raw`
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
+}
+.localDshModels__badge--recommended {
+  border-color: var(--dsw-alias-state-success-primary);
+  background: var(--dsw-alias-state-success-tertiary);
+  color: var(--dsw-alias-state-success-primary);
+}
+.localDshModels__hardwareWarning {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
 }
 .localDshModels__actions {
   justify-content: flex-end;

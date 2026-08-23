@@ -621,11 +621,14 @@ llama-server
 --alias <model-alias>
 --host 127.0.0.1
 --port <managed-port>
+--parallel 1
+--ctx-size <hardware-profile-context>
 --fit on
 ```
 
-不传 `--ctx-size`，让 llama.cpp 从 GGUF 元数据读取模型原生上下文长度；`--fit on` 在设备内存
-不足时自动降低实际长度。服务就绪后，Host 从 `/props` 的
+Rust Host 根据 catalog 内的平台、后端和容量矩阵选择模型专属上下文。当前 macOS/Metal 读取统一
+内存容量；Windows/CUDA 和 Linux/CUDA 使用独立、尚待实测的显存矩阵。找不到 profile 时省略
+`--ctx-size` 并回退到 `--fit on`。服务就绪后，Host 从 `/props` 的
 `default_generation_settings.n_ctx` 读取最终生效值并交给 DSH，不能在 provider 中另写固定值。
 
 生命周期要求：

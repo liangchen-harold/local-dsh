@@ -866,11 +866,11 @@ async function notarizeDmg() {
 
 async function copyWebsiteDmg() {
   if (!target.startsWith('darwin-')) throw new Error(`website DMG publishing is only supported for macOS, received ${target}`);
-  const { bundleArch, path: source } = await builtDmgPath();
+  const { path: source } = await builtDmgPath();
   if (!await exists(source)) throw new Error(`built DMG is missing: ${source}`);
   await run('xcrun', ['stapler', 'validate', source]);
   await run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', source]);
-  const destination = join(websiteDir, 'public', 'assets', `local-dsh_${bundleArch}.dmg`);
+  const destination = join(websiteDir, 'public', 'assets', basename(source));
   await mkdir(dirname(destination), { recursive: true });
   await cp(source, destination, { preserveTimestamps: true });
   console.log(`Website DMG updated: ${destination}`);

@@ -63,10 +63,12 @@ GGUF 文件，不承担 provider 配置职责。
 当前 DSH 客户端没有图片输入链路，Provider 只声明 `text` 输入。模型目录不下载 mmproj，Rust Host
 也不向 llama.cpp 传入多模态 projector；以后启用视觉能力时需要三层同时恢复，不能只改 Provider 文案。
 
-上下文长度也不写死在 catalog 或插件中。Rust Host 不传 `--ctx-size`，由 llama.cpp 读取 GGUF 的
-原生上下文元数据，并启用 `--fit on` 按设备可用内存自动适配；服务就绪后再从 `/props` 读取实际
-生效的 `n_ctx`，作为 DSH provider 的 `contextWindow`。因此 DSH 的会话限制始终和当前 llama.cpp
-实例一致，而不是模型理论值或固定的 32K。
+模型的理论上下文不作为列表属性展示。catalog 中的硬件矩阵按精确 GGUF 制品和平台后端保存运行
+profile：macOS/Metal 以统一内存容量选择模型专属的 `contextWindow`；Windows/CUDA 和
+Linux/CUDA 保留独立矩阵，完成实测前保持 unknown。Rust Host 使用 profile 启动单槽
+llama.cpp；缺少 profile 时不传 `--ctx-size`，回退到 `--fit on`。服务就绪后仍从 `/props` 读取
+实际生效的 `n_ctx`，作为 DSH provider 的 `contextWindow`，插件模型列表不把这个内部运行参数
+呈现为模型固有属性。
 
 ## 构建与验证
 

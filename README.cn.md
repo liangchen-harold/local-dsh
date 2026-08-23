@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://localdsh.com">官方网站</a> ·
-  <a href="https://localdsh.com/assets/local-dsh_aarch64.dmg">下载 macOS 版</a> ·
+  <a href="https://github.com/liangchen-harold/local-dsh/releases">下载 macOS 版</a> ·
   <a href="./docs/runtime-packaging.md">项目文档</a>
 </p>
 
@@ -55,7 +55,7 @@ Local DSH 将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness
 
 ## 下载
 
-当前公开版本支持 Apple 芯片 Mac。可从 [localdsh.com](https://localdsh.com) 下载已经签名并公证的 DMG。
+当前公开版本支持 Apple 芯片 Mac。可从 [GitHub Releases](https://github.com/liangchen-harold/local-dsh/releases) 下载已经签名并公证的 DMG。
 
 模型按需下载，不包含在应用安装包中。
 

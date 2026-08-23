@@ -1,9 +1,11 @@
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Read},
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::OnceLock,
     thread,
     time::{Duration, Instant},
 };
@@ -55,6 +57,44 @@ struct ProcessIdentity {
 struct Catalog {
     schema_version: u32,
     models: Vec<ModelDefinition>,
+    hardware_matrix: HardwareMatrix,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct HardwareMatrix {
+    macos: BTreeMap<String, HardwareProfile>,
+    windows: BTreeMap<String, HardwareProfile>,
+    linux: BTreeMap<String, HardwareProfile>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HardwareProfile {
+    capacity_metric: CapacityMetric,
+    tiers: Vec<HardwareTier>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+enum CapacityMetric {
+    #[serde(rename = "unifiedMemoryGiB")]
+    UnifiedMemoryGiB,
+    #[serde(rename = "dedicatedVramGiB")]
+    DedicatedVramGiB,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HardwareTier {
+    #[serde(rename = "minCapacityGiB")]
+    min_capacity_gib: u64,
+    recommended_model_id: String,
+    models: BTreeMap<String, ModelRuntimeProfile>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelRuntimeProfile {
+    context_window: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -135,6 +175,48 @@ pub struct ModelStatus {
     total_size: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     progress: Option<DownloadProgress>,
+    hardware_status: ModelHardwareStatus,
+    #[serde(rename = "minimumCapacityGiB")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    minimum_capacity_gib: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelHardwareStatus {
+    Recommended,
+    Available,
+    Discouraged,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareRecommendation {
+    platform: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backend: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capacity_metric: Option<CapacityMetric>,
+    #[serde(rename = "capacityGiB")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capacity_gib: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recommended_model_id: Option<String>,
+}
+
+pub struct ModelCatalogState {
+    pub models: Vec<ModelStatus>,
+    pub hardware: HardwareRecommendation,
+}
+
+#[derive(Clone, Debug)]
+struct HardwareResolution {
+    recommendation: HardwareRecommendation,
+    known: bool,
+    recommended_model_id: Option<String>,
+    model_profiles: BTreeMap<String, ModelRuntimeProfile>,
+    minimum_capacity_by_model: BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -204,8 +286,121 @@ impl LlamaStatus {
     }
 }
 
-pub fn model_catalog(app: &AppHandle) -> AppResult<Vec<ModelStatus>> {
+impl HardwareMatrix {
+    fn profile(&self, platform: &str, backend: &str) -> Option<&HardwareProfile> {
+        match platform {
+            "macos" => self.macos.get(backend),
+            "windows" => self.windows.get(backend),
+            "linux" => self.linux.get(backend),
+            _ => None,
+        }
+    }
+
+    fn profiles(&self) -> impl Iterator<Item = (&str, &str, &HardwareProfile)> {
+        self.macos
+            .iter()
+            .map(|(backend, profile)| ("macos", backend.as_str(), profile))
+            .chain(
+                self.windows
+                    .iter()
+                    .map(|(backend, profile)| ("windows", backend.as_str(), profile)),
+            )
+            .chain(
+                self.linux
+                    .iter()
+                    .map(|(backend, profile)| ("linux", backend.as_str(), profile)),
+            )
+    }
+}
+
+fn current_hardware() -> (&'static str, Option<&'static str>, Option<u64>) {
+    #[cfg(target_os = "macos")]
+    {
+        static CAPACITY_GIB: OnceLock<u64> = OnceLock::new();
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let capacity_gib = *CAPACITY_GIB.get_or_init(|| {
+            let mut system = System::new();
+            system.refresh_memory();
+            system.total_memory().saturating_add(GIB / 2) / GIB
+        });
+        return ("macos", Some("metal"), Some(capacity_gib));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        return ("windows", None, None);
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        return ("linux", None, None);
+    }
+
+    #[allow(unreachable_code)]
+    (std::env::consts::OS, None, None)
+}
+
+fn resolve_hardware(catalog: &Catalog) -> HardwareResolution {
+    let (platform, backend, capacity_gib) = current_hardware();
+    resolve_hardware_for(catalog, platform, backend, capacity_gib)
+}
+
+fn resolve_hardware_for(
+    catalog: &Catalog,
+    platform: &str,
+    backend: Option<&str>,
+    capacity_gib: Option<u64>,
+) -> HardwareResolution {
+    let profile = backend.and_then(|backend| catalog.hardware_matrix.profile(platform, backend));
+    let selected_tier = profile.and_then(|profile| {
+        capacity_gib.and_then(|capacity| {
+            profile
+                .tiers
+                .iter()
+                .filter(|tier| tier.min_capacity_gib <= capacity)
+                .max_by_key(|tier| tier.min_capacity_gib)
+        })
+    });
+    let minimum_capacity_by_model = profile
+        .into_iter()
+        .flat_map(|profile| &profile.tiers)
+        .flat_map(|tier| {
+            tier.models
+                .keys()
+                .map(move |model_id| (model_id.clone(), tier.min_capacity_gib))
+        })
+        .fold(
+            BTreeMap::<String, u64>::new(),
+            |mut result, (model_id, capacity)| {
+                result
+                    .entry(model_id)
+                    .and_modify(|current| *current = (*current).min(capacity))
+                    .or_insert(capacity);
+                result
+            },
+        );
+    let recommended_model_id = selected_tier.map(|tier| tier.recommended_model_id.clone());
+    let model_profiles = selected_tier
+        .map(|tier| tier.models.clone())
+        .unwrap_or_default();
+    HardwareResolution {
+        recommendation: HardwareRecommendation {
+            platform: platform.into(),
+            backend: backend.map(str::to_owned),
+            capacity_metric: profile.map(|profile| profile.capacity_metric),
+            capacity_gib,
+            recommended_model_id: recommended_model_id.clone(),
+        },
+        known: profile.is_some_and(|profile| !profile.tiers.is_empty()) && capacity_gib.is_some(),
+        recommended_model_id,
+        model_profiles,
+        minimum_capacity_by_model,
+    }
+}
+
+pub fn model_catalog(app: &AppHandle) -> AppResult<ModelCatalogState> {
     let catalog = catalog()?;
+    let hardware = resolve_hardware(&catalog);
     let home = dsh_home()?;
     let state = app.state::<HostState>();
     let downloading = state.downloads.lock().expect("download state poisoned");
@@ -213,7 +408,7 @@ pub fn model_catalog(app: &AppHandle) -> AppResult<Vec<ModelStatus>> {
         .download_progress
         .lock()
         .expect("download progress state poisoned");
-    Ok(catalog
+    let models = catalog
         .models
         .into_iter()
         .map(|model| {
@@ -221,15 +416,31 @@ pub fn model_catalog(app: &AppHandle) -> AppResult<Vec<ModelStatus>> {
             let is_downloading = downloading.contains_key(&model.id);
             let total_size = model.files.iter().map(|file| file.size).sum();
             let current_progress = progress.get(&model.id).cloned();
+            let hardware_status = if !hardware.known {
+                ModelHardwareStatus::Unknown
+            } else if hardware.recommended_model_id.as_deref() == Some(&model.id) {
+                ModelHardwareStatus::Recommended
+            } else if hardware.model_profiles.contains_key(&model.id) {
+                ModelHardwareStatus::Available
+            } else {
+                ModelHardwareStatus::Discouraged
+            };
+            let minimum_capacity_gib = hardware.minimum_capacity_by_model.get(&model.id).copied();
             ModelStatus {
                 model,
                 installed,
                 downloading: is_downloading,
                 total_size,
                 progress: current_progress,
+                hardware_status,
+                minimum_capacity_gib,
             }
         })
-        .collect())
+        .collect();
+    Ok(ModelCatalogState {
+        models,
+        hardware: hardware.recommendation,
+    })
 }
 
 pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> {
@@ -431,13 +642,58 @@ fn finish_download_progress(
 
 fn catalog() -> AppResult<Catalog> {
     let catalog: Catalog = serde_json::from_str(CATALOG_JSON)?;
-    if catalog.schema_version != 1 {
+    if catalog.schema_version != 2 {
         return Err(AppError::Message(format!(
             "unsupported model catalog schema {}",
             catalog.schema_version
         )));
     }
+    validate_catalog(&catalog)?;
     Ok(catalog)
+}
+
+fn validate_catalog(catalog: &Catalog) -> AppResult<()> {
+    let model_ids = catalog
+        .models
+        .iter()
+        .map(|model| model.id.as_str())
+        .collect::<BTreeSet<_>>();
+    if model_ids.len() != catalog.models.len() {
+        return Err(AppError::Message(
+            "model catalog contains duplicate model IDs".into(),
+        ));
+    }
+    for (platform, backend, profile) in catalog.hardware_matrix.profiles() {
+        let mut capacities = BTreeSet::new();
+        for tier in &profile.tiers {
+            if tier.min_capacity_gib == 0 || !capacities.insert(tier.min_capacity_gib) {
+                return Err(AppError::Message(format!(
+                    "invalid or duplicate {platform}/{backend} hardware capacity {}",
+                    tier.min_capacity_gib
+                )));
+            }
+            if !tier.models.contains_key(&tier.recommended_model_id) {
+                return Err(AppError::Message(format!(
+                    "recommended model {} is unavailable in {platform}/{backend} {} GiB tier",
+                    tier.recommended_model_id, tier.min_capacity_gib
+                )));
+            }
+            for (model_id, model_profile) in &tier.models {
+                if !model_ids.contains(model_id.as_str()) {
+                    return Err(AppError::Message(format!(
+                        "unknown model {model_id} in {platform}/{backend} hardware matrix"
+                    )));
+                }
+                if model_profile.context_window == 0 {
+                    return Err(AppError::Message(format!(
+                        "model {model_id} has an empty context window in {platform}/{backend} {} GiB tier",
+                        tier.min_capacity_gib
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn find_model(id: &str) -> AppResult<ModelDefinition> {
@@ -1111,7 +1367,17 @@ fn ensure_llama_inner(
     model_id: &str,
     requested_port: u16,
 ) -> AppResult<LlamaStatus> {
-    let model = find_model(model_id)?;
+    let catalog = catalog()?;
+    let hardware = resolve_hardware(&catalog);
+    let context_window = hardware
+        .model_profiles
+        .get(model_id)
+        .map(|profile| profile.context_window);
+    let model = catalog
+        .models
+        .into_iter()
+        .find(|model| model.id == model_id)
+        .ok_or_else(|| AppError::Message(format!("unknown model: {model_id}")))?;
     let home = dsh_home()?;
     if !installation_valid(&home, &model) {
         return Err(AppError::Message(format!(
@@ -1201,7 +1467,13 @@ fn ensure_llama_inner(
         .arg("127.0.0.1")
         .arg("--port")
         .arg(port.to_string())
-        // Keep ctx-size unset so llama.cpp starts from the GGUF value; fit may lower it.
+        .arg("--parallel")
+        .arg("1");
+    if let Some(context_window) = context_window {
+        command.arg("--ctx-size").arg(context_window.to_string());
+    }
+    command
+        // Unsupported or unknown hardware keeps ctx-size unset and falls back to llama.cpp fit.
         .arg("--fit")
         .arg("on")
         .stdin(Stdio::null())
@@ -1669,6 +1941,74 @@ mod tests {
                         .starts_with("https://modelscope.cn/")
                 );
             }
+        }
+    }
+
+    #[test]
+    fn macos_hardware_matrix_selects_model_specific_profiles() {
+        let catalog = catalog().expect("parse embedded model catalog");
+
+        let eight = resolve_hardware_for(&catalog, "macos", Some("metal"), Some(8));
+        assert!(eight.known);
+        assert_eq!(
+            eight.recommended_model_id.as_deref(),
+            Some("qwen3.5-4b-q4-k-m")
+        );
+        assert_eq!(
+            eight
+                .model_profiles
+                .get("qwen3.5-4b-q4-k-m")
+                .map(|profile| profile.context_window),
+            Some(65_536)
+        );
+        assert!(!eight.model_profiles.contains_key("qwen3.5-9b-q4-k-m"));
+
+        let sixteen = resolve_hardware_for(&catalog, "macos", Some("metal"), Some(16));
+        assert_eq!(
+            sixteen.recommended_model_id.as_deref(),
+            Some("qwen3.5-9b-q4-k-m")
+        );
+        assert_eq!(
+            sixteen
+                .model_profiles
+                .get("qwen3.5-9b-q4-k-m")
+                .map(|profile| profile.context_window),
+            Some(131_072)
+        );
+        assert_eq!(
+            sixteen
+                .minimum_capacity_by_model
+                .get("qwen3.8-27b-ud-q4-k-m"),
+            Some(&32)
+        );
+
+        let thirty_two = resolve_hardware_for(&catalog, "macos", Some("metal"), Some(32));
+        assert_eq!(
+            thirty_two
+                .model_profiles
+                .get("qwen3.8-27b-ud-q4-k-m")
+                .map(|profile| profile.context_window),
+            Some(65_536)
+        );
+
+        let forty_eight = resolve_hardware_for(&catalog, "macos", Some("metal"), Some(48));
+        assert_eq!(
+            forty_eight
+                .model_profiles
+                .get("qwen3.8-27b-ud-q4-k-m")
+                .map(|profile| profile.context_window),
+            Some(262_144)
+        );
+    }
+
+    #[test]
+    fn unmeasured_cuda_matrix_stays_unknown() {
+        let catalog = catalog().expect("parse embedded model catalog");
+        for platform in ["windows", "linux"] {
+            let resolution = resolve_hardware_for(&catalog, platform, Some("cuda"), Some(24));
+            assert!(!resolution.known);
+            assert!(resolution.recommended_model_id.is_none());
+            assert!(resolution.model_profiles.is_empty());
         }
     }
 
