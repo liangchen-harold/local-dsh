@@ -27,7 +27,9 @@ DSH React Client
 
 ## DSH 标准 profile
 
-桌面端运行 `dsh --profile local-dsh`。profile 位于：
+桌面端运行 `dsh --profile local-dsh`，并设置 `DSH_PROFILE=local-dsh`，这样
+`@dsh-fish/hub` 这类把 `current` 解析成环境变量的插件会写回本 profile，而不是落到
+默认的 `web`。profile 位于：
 
 ```text
 ${DSH_HOME:-~/.dsh}/profiles/local-dsh/

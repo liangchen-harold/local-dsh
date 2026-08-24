@@ -535,6 +535,7 @@ Rust Host 从已验证 runtime manifest 解析入口，并以固定参数启动�
 
 ```text
 PATH=<runtime>/bin + inherited safe PATH
+DSH_PROFILE=local-dsh
 ```
 
 Host 不主动覆盖 `DSH_HOME`。若父进程环境已经设置 `DSH_HOME`，原样传递；否则让 DSH 按标准

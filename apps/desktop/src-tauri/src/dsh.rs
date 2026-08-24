@@ -127,7 +127,7 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
 
     let mut command = Command::new(&node);
     let runtime_path = prepend_path(runtime.root.join("bin"))?;
-    command.arg(&dsh).arg("--profile").arg("local-dsh");
+    command.arg(&dsh).arg("--profile").arg(DESKTOP_PROFILE);
     #[cfg(debug_assertions)]
     if let Some(patch) = std::env::var_os("LOCAL_DSH_DEV_PATCH_PATH") {
         command.arg("--patch").arg(patch);
@@ -145,6 +145,7 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
     command.env("PATH", runtime_path);
+    command.env("DSH_PROFILE", DESKTOP_PROFILE);
     command.env("LOCAL_DSH_CONTROL_URL", &bridge.url);
     command.env("LOCAL_DSH_CONTROL_TOKEN", &bridge.token);
     command.env("LOCAL_DSH_LLAMA_API_KEY", &bridge.llama_api_key);
@@ -168,6 +169,7 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+const DESKTOP_PROFILE: &str = "local-dsh";
 const MANAGED_PLUGIN_SPEC: &str = "file:./.managed/@local-dsh/local-dsh";
 
 fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
@@ -180,7 +182,7 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
 
     let directory = crate::models::dsh_home()?
         .join("profiles")
-        .join("local-dsh");
+        .join(DESKTOP_PROFILE);
     fs::create_dir_all(&directory)
         .map_err(|error| AppError::io("create Local DSH profile", &directory, error))?;
     let package_path = directory.join("package.json");
@@ -601,5 +603,10 @@ mod tests {
             super::MANAGED_PLUGIN_SPEC,
             "file:./.managed/@local-dsh/local-dsh"
         );
+    }
+
+    #[test]
+    fn desktop_profile_matches_dsh_profile_env() {
+        assert_eq!(super::DESKTOP_PROFILE, "local-dsh");
     }
 }
