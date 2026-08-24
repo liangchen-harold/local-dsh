@@ -119,7 +119,9 @@ build: $(BUILD_RELEASE_CHECK_TARGET) $(BUILD_RUNTIME_TARGET) dep ## 构建当前
 	@$(RUN) tauri build $(TAURI_BUILD_ARGS)
 ifneq ($(findstring darwin-,$(TARGET_PLATFORM)),)
 	@$(RUN) dmg-notarize
+ifeq ($(CI),)
 	@$(RUN) website-dmg
+endif
 endif
 
 clean-runtime: ## 仅删除当前平台生成的 runtime

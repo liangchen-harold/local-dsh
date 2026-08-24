@@ -1,0 +1,31 @@
+name: Setup Local DSH build
+description: Install the pinned Rust toolchain and restore download and Cargo caches.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: "1.85"
+
+    - name: Cache runtime downloads
+      uses: actions/cache@v4
+      with:
+        path: |
+          .build/downloads
+          .build/pnpm-store
+        key: ${{ runner.os }}-${{ runner.arch }}-runtime-${{ hashFiles('apps/desktop/packaging/runtime/package.json', 'apps/desktop/packaging/runtime/pnpm-lock.yaml', 'apps/desktop/packaging/runtime/node-checksums.json', 'apps/desktop/packaging/runtime/llama-checksums.json') }}
+        restore-keys: |
+          ${{ runner.os }}-${{ runner.arch }}-runtime-
+
+    - name: Cache Cargo registry
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-${{ runner.arch }}-cargo-

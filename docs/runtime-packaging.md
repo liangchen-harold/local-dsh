@@ -1,7 +1,7 @@
 # DeepSeek DSH 桌面客户端运行时与打包设计
 
 > 状态：当前实现约定
-> 更新时间：2026-08-22
+> 更新时间：2026-08-24
 > 适用范围：Tauri 2 桌面客户端，内置 DeepSeek Harness（`@deepseek-ai/dsh`）、Node.js、pnpm 和 llama.cpp
 
 ## 1. 文档目的
@@ -440,7 +440,8 @@ HEAD 带唯一 `v<major>.<minor>.<patch>` Tag，并用该 Tag 覆盖 Tauri 平�
 平台产物：
 
 - Windows：`tauri build --no-bundle`，发布签名后的单 EXE；
-- macOS：`make build` 通过 `--bundles app,dmg` 同时生成、签名并公证 `.app` 和 `.dmg`；
+- macOS：`make build` 通过 `--bundles app,dmg` 同时生成、签名并公证 `.app` 和 `.dmg`。
+  GitHub Actions 设置 `CI=true` 时跳过 `website-dmg`，避免把公证 DMG 写进仓库工作区；网站更新仍是本地或后续独立步骤。
 - Linux：第一阶段生成 AppImage，后续按需要增加 deb/rpm。
 
 ### 8.12 清理目标
@@ -715,6 +716,17 @@ DSH Web UI 是本地代理控制面，能够驱动文件访问和命令执行，
 因为 DSH 依赖包含平台原生模块，默认不从 macOS 交叉生成 Windows/Linux runtime。若未来启用
 交叉编译，也必须先证明依赖解析、optionalDependencies、原生模块和签名结果与原生 runner 一致。
 
+### 15.1 GitHub Actions
+
+CI 只调用仓库 Makefile，不另走 `tauri-action` 默认打包路径。
+
+- `.github/workflows/check.yml`：Pull Request 与 `main` 在 `macos-14` 和 `windows-latest` 上执行 `make check`。不注入签名密钥。`GITHUB_TOKEN` 仅 `contents: read`。
+- `.github/workflows/release.yml`：推送唯一的 `v<major>.<minor>.<patch>` Tag 后，在 `macos-14` 上导入 Developer ID、执行 `make build`、公证 DMG，再把 DMG、runtime 外层 manifest 和 `SHA256SUMS.txt` 挂到该 Tag 的 GitHub Release。
+- 缓存 `.build/downloads`、`.build/pnpm-store` 和 Cargo registry；不缓存已签名 runtime payload 或最终 `.app`/DMG。
+- Windows 已签名便携 EXE 与 Linux AppImage 仍按上表在原生 runner 补齐，不在第一版 Release 工作流中发布。
+
+macOS 发版 Secrets 与本机 `Makefile.local` 对应，外加 CI 专用的证书材料，见 `Makefile.local.example`。证书在 job 内导入临时 keychain，公证 API Key 写入 `$RUNNER_TEMP`，job 结束删除。工作流不得打印这些值。
+
 ## 16. 验证要求
 
 每个平台至少执行以下验证：
@@ -775,5 +787,6 @@ DSH Web UI 是本地代理控制面，能够驱动文件访问和命令执行，
 ## 19. 后续工作
 
 当前开发平台已经完成 runtime、Tauri 启动、标准 DSH profile、本地模型插件、下载器和 llama.cpp
-控制链路。发布前仍需在 Windows x64 原生 runner 验证便携单 EXE，在 macOS 完成签名/公证，
-并补齐 CI 构建矩阵、干净虚拟机 smoke、真实测试 GGUF 推理以及旧 runtime/模型清理界面。
+控制链路，以及 `make check` / 公证 macOS DMG 的 GitHub Actions。发布前仍需在 Windows x64 原生
+runner 验证并签名便携单 EXE，补齐 Linux AppImage、干净虚拟机 smoke、真实测试 GGUF 推理以及
+旧 runtime/模型清理界面。

@@ -10,3 +10,8 @@
 # export APPLE_API_ISSUER := 00000000-0000-0000-0000-000000000000
 # export APPLE_API_KEY := ABCDE12345
 # export APPLE_API_KEY_PATH := /absolute/path/to/AuthKey_ABCDE12345.p8
+#
+# GitHub Actions 发版使用同名 Secrets，另加：
+# APPLE_CERTIFICATE            # Developer ID .p12 的 base64（openssl base64 -A -in cert.p12）
+# APPLE_CERTIFICATE_PASSWORD   # 导出该 .p12 时的密码
+# APPLE_API_KEY_P8             # AuthKey_*.p8 的全文（CI 写入临时文件）
