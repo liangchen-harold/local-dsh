@@ -457,6 +457,10 @@ async function stageRuntime() {
     await chmod(join(partial, 'bin', 'pnpm'), 0o755);
   }
   const pluginFiles = await filesUnder(pluginDir, (path) => !path.includes(`${sep}node_modules${sep}`));
+  const hubPluginDir = join(partial, 'lib', 'node_modules', '@dsh-fish', 'hub');
+  if (!(await pluginTreeReady(hubPluginDir))) {
+    throw new Error('@dsh-fish/hub is missing from the runtime dependency closure');
+  }
   const inputFiles = [
     join(repo, 'LICENSE'),
     join(repo, 'NOTICE'),
@@ -482,6 +486,7 @@ async function stageRuntime() {
       dsh: packageManifest.dependencies['@deepseek-ai/dsh'],
       llamaCpp: llamaManifest.version,
       localDshPlugin: (await json(join(pluginDir, 'package.json'))).version,
+      dshFishHub: (await json(join(hubPluginDir, 'package.json'))).version,
     },
     entries: {
       node: target.startsWith('win32-') ? 'bin/node.exe' : 'bin/node',
@@ -489,6 +494,7 @@ async function stageRuntime() {
       pnpm: pnpmEntry,
       llamaServer: llamaEntry,
       localDshPlugin: 'lib/node_modules/@local-dsh/local-dsh',
+      dshFishHub: 'lib/node_modules/@dsh-fish/hub',
     },
   };
   await writeFile(join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -502,6 +508,12 @@ async function stageRuntime() {
   });
   await renameWithRetry(partial, payloadDir);
   console.log(`Runtime staged: ${runtimeId}`);
+}
+
+async function pluginTreeReady(root) {
+  return await exists(join(root, 'package.json'))
+    && await exists(join(root, 'lib', 'index.js'))
+    && await exists(join(root, 'lib', 'client.js'));
 }
 
 async function walk(root, visit) {
@@ -730,32 +742,45 @@ async function checkRuntime() {
   const pluginManifest = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'local-dsh', 'package.json');
   const pluginClient = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'local-dsh', 'lib', 'client.js');
   if (!(await exists(pluginManifest)) || !(await exists(pluginClient))) throw new Error('Local DSH plugin is missing from the runtime');
+  if (!(await pluginTreeReady(join(payloadDir, manifest.entries.dshFishHub)))) {
+    throw new Error('dsh.fish hub plugin is missing from the runtime');
+  }
   const profileHome = await mkdtemp(join(tmpdir(), 'local-dsh-profile-check-'));
   const profileDir = join(profileHome, 'profiles', 'local-dsh');
   await mkdir(profileDir, { recursive: true });
   await writeFile(join(profileDir, 'package.json'), `${JSON.stringify({
     name: 'dsh-profile-local-dsh',
     private: true,
-    dependencies: { '@local-dsh/local-dsh': 'file:./.managed/@local-dsh/local-dsh' },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@local-dsh/local-dsh'] } },
+    dependencies: {
+      '@local-dsh/local-dsh': 'file:./.managed/@local-dsh/local-dsh',
+      '@dsh-fish/hub': 'file:./.managed/@dsh-fish/hub',
+    },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@local-dsh/local-dsh', '@dsh-fish/hub'] } },
   }, null, 2)}\n`);
   await writeFile(join(profileDir, 'cordis.patch.yml'), '[]\n');
   await writeFile(join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n');
   const profilePlugin = join(profileDir, 'node_modules', '@local-dsh', 'local-dsh');
   const managedPlugin = join(profileDir, '.managed', '@local-dsh', 'local-dsh');
+  const profileHub = join(profileDir, 'node_modules', '@dsh-fish', 'hub');
+  const managedHub = join(profileDir, '.managed', '@dsh-fish', 'hub');
   await mkdir(dirname(profilePlugin), { recursive: true });
   await mkdir(dirname(managedPlugin), { recursive: true });
+  await mkdir(dirname(profileHub), { recursive: true });
+  await mkdir(dirname(managedHub), { recursive: true });
   await cp(join(payloadDir, manifest.entries.localDshPlugin), profilePlugin, { recursive: true });
   await cp(profilePlugin, managedPlugin, { recursive: true });
+  await cp(join(payloadDir, manifest.entries.dshFishHub), profileHub, { recursive: true });
+  await cp(profileHub, managedHub, { recursive: true });
   const launchWorkspace = join(profileHome, 'launch-workspace');
   await mkdir(launchWorkspace);
   try {
     const dump = await run(node, [dsh, '--profile', 'local-dsh', '--dump-config'], {
       cwd: launchWorkspace,
       capture: true,
-      env: { DSH_HOME: profileHome, PATH: [join(payloadDir, 'bin'), process.env.PATH ?? ''].join(delimiter) },
+      env: { DSH_HOME: profileHome, DSH_PROFILE: 'local-dsh', PATH: [join(payloadDir, 'bin'), process.env.PATH ?? ''].join(delimiter) },
     });
     if (!dump.stdout.includes('local-dsh-models')) throw new Error('desktop profile dump did not mount the Local DSH plugin');
+    if (!dump.stdout.includes('@dsh-fish/hub')) throw new Error('desktop profile dump did not mount the dsh.fish hub plugin');
   } finally {
     await rm(profileHome, { recursive: true, force: true });
   }

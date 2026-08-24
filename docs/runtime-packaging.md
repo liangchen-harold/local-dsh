@@ -181,14 +181,15 @@ Node、pnpm 和 DSH 的版本统一由 `apps/desktop/packaging/runtime/package.j
   },
   "packageManager": "pnpm@11.22.0",
   "dependencies": {
-    "@deepseek-ai/dsh": "0.1.1-rc.2"
+    "@deepseek-ai/dsh": "0.1.1-rc.2",
+    "@dsh-fish/hub": "0.3.1"
   }
 }
 ```
 
 - `engines.node` 在本项目中使用精确版本，既表示兼容要求，也作为要下载和内置的 Node 版本；
 - `packageManager` 固定构建和随 runtime 提供的 pnpm；
-- `dependencies` 与 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 固定 DSH 及其完整生产依赖；
+- `dependencies` 与 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 固定 DSH、随应用发布的受管插件及其完整生产依赖；
 - 不使用 `latest`、`^` 或 `~` 作为发行输入。
 
 以上版本是初始候选值。实现时应在对应平台完成 runtime smoke test 后再固定。版本升级必须通过
@@ -234,6 +235,7 @@ runtime/
 │  └─ node_modules/
 │     ├─ @deepseek-ai/dsh/
 │     ├─ @local-dsh/local-dsh/
+│     ├─ @dsh-fish/hub/
 │     ├─ pnpm/
 │     └─ ...production dependency closure...
 ├─ tools/
@@ -261,7 +263,8 @@ runtime/
     "dsh": "lib/node_modules/@deepseek-ai/dsh/lib/bin.js",
     "pnpm": "lib/node_modules/pnpm/bin/pnpm.cjs",
     "llamaServer": "tools/llama/llama-server.exe",
-    "localDshPlugin": "lib/node_modules/@local-dsh/local-dsh"
+    "localDshPlugin": "lib/node_modules/@local-dsh/local-dsh",
+    "dshFishHub": "lib/node_modules/@dsh-fish/hub"
   }
 }
 ```
@@ -284,10 +287,11 @@ Rust Host 从 manifest 取得相对入口，不在多个模块中重复硬编码
 第一版优先使用 `pnpm deploy` 或经过验证的 hoisted 安装生成可搬运依赖闭包，不直接复制根目录
 开发用 `node_modules`。
 
-pnpm 本身进入 payload 是为了保留 DSH 标准插件管理能力。随桌面端发布的受管插件先进入 runtime，
-启动时再复制到 profile 的 `.managed` 和 `node_modules`。`package.json` 用 `file:` 指向
-`.managed` 副本，这样 `dsh plugin add` 解析已有依赖时不会去 npm 拉这个未发布的包。复制内容很
-小，不会重复整棵 DSH 依赖。用户自行安装的插件仍由 DSH/pnpm 按标准 profile 和 store 规则管理。
+pnpm 本身进入 payload 是为了保留 DSH 标准插件管理能力。随桌面端发布的受管插件（本地模型插件与
+`@dsh-fish/hub`）先进入 runtime，启动时再复制到 profile 的 `.managed` 和 `node_modules`。
+`package.json` 用 `file:` 指向 `.managed` 副本，这样 `dsh plugin add` 解析已有依赖时不会去 npm
+拉这些包。复制内容很小，不会重复整棵 DSH 依赖。用户自行安装的插件仍由 DSH/pnpm 按标准 profile
+和 store 规则管理。
 
 ## 8. Makefile 目标契约
 
@@ -340,7 +344,7 @@ React Client bundle。生成物是 runtime staging 的显式输入。
 依赖 `tools`，执行以下操作：
 
 1. 清理或创建当前 target 的临时 staging 目录；
-2. 使用 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 和本地 pnpm 安装生产依赖；
+2. 使用 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 和本地 pnpm 安装生产依赖（含钉死的 `@dsh-fish/hub`）；
 3. 将目标平台 Node 可执行文件复制到 `payload/runtime/bin/`；
 4. 将 `packageManager` 指定的 pnpm 分发复制到 `payload/runtime/lib/node_modules/pnpm/`；
 5. 生成相对路径的 `dsh`/`pnpm` shim；
@@ -374,7 +378,7 @@ React Client bundle。生成物是 runtime staging 的显式输入。
 - 不存在逃逸 payload 的符号链接；
 - 在隔离工作目录和临时 `DSH_HOME` 中部署桌面 profile 插件；
 - 执行 `dsh --profile local-dsh --dump-config`；
-- 确认插件节点已经进入最终 Cordis 配置树。
+- 确认本地模型插件与 `@dsh-fish/hub` 已经进入最终 Cordis 配置树。
 
 构建期 smoke test 必须设置临时 `DSH_HOME`，不得读取或修改开发者现有的 `~/.dsh`。这是测试
 隔离措施；正式应用启动时仍采用标准 DSH Home 解析规则。

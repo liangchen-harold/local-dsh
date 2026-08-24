@@ -171,13 +171,16 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
 
 const DESKTOP_PROFILE: &str = "local-dsh";
 const MANAGED_PLUGIN_SPEC: &str = "file:./.managed/@local-dsh/local-dsh";
+const MANAGED_HUB_SPEC: &str = "file:./.managed/@dsh-fish/hub";
+const HUB_PLUGIN: &str = "@dsh-fish/hub";
 
 fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
     const LEGACY_BUNDLE: &str = "@local-dsh/dsh-local-model";
-    const REQUIRED_BUNDLES: [&str; 3] = [
+    const REQUIRED_BUNDLES: [&str; 4] = [
         "@deepseek-ai/dsh-base",
         "@deepseek-ai/dsh-web-app",
         "@local-dsh/local-dsh",
+        HUB_PLUGIN,
     ];
 
     let directory = crate::models::dsh_home()?
@@ -215,6 +218,10 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
     dependencies.insert(
         "@local-dsh/local-dsh".to_owned(),
         Value::String(MANAGED_PLUGIN_SPEC.into()),
+    );
+    dependencies.insert(
+        HUB_PLUGIN.to_owned(),
+        Value::String(MANAGED_HUB_SPEC.into()),
     );
     root.insert(
         "localDsh".to_owned(),
@@ -264,7 +271,12 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
         .map_err(|error| AppError::io("create Local DSH profile workspace", &workspace, error))?;
     }
     install_profile_plugin(&directory, runtime)?;
-    mirror_managed_plugin(&directory)?;
+    mirror_managed_plugin(&directory, runtime)?;
+    // The file: snapshot under .managed must stay a regular runtime copy.
+    // Debug lib overlay is only for the node_modules load path, and only after mirroring.
+    overlay_development_plugin_lib(&directory)?;
+    install_hub_plugin(&directory, runtime)?;
+    mirror_managed_hub_plugin(&directory, runtime)?;
     Ok(())
 }
 
@@ -284,7 +296,6 @@ fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResu
     }
     let marker = destination.join(".local-dsh-runtime");
     let development_marker = destination.join(".local-dsh-dev");
-    let development_source = development_plugin_source();
     let lib_is_link = fs::symlink_metadata(destination.join("lib"))
         .is_ok_and(|metadata| metadata.file_type().is_symlink());
     if marker.is_file()
@@ -293,11 +304,8 @@ fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResu
         && destination.join("package.json").is_file()
         && destination.join("lib/index.js").is_file()
         && destination.join("lib/client.js").is_file()
-        && (development_source.is_some() || (!development_marker.exists() && !lib_is_link))
+        && (development_plugin_source().is_some() || (!development_marker.exists() && !lib_is_link))
     {
-        if let Some(source) = development_source.as_deref() {
-            install_development_plugin_lib(&destination, source)?;
-        }
         return Ok(());
     }
 
@@ -319,17 +327,14 @@ fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResu
     }
     fs::rename(&partial, &destination)
         .map_err(|error| AppError::io("install Local DSH profile plugin", &destination, error))?;
-    if let Some(source) = development_source.as_deref() {
-        install_development_plugin_lib(&destination, source)?;
-    }
     Ok(())
 }
 
-fn mirror_managed_plugin(profile: &Path) -> AppResult<()> {
-    let installed = profile.join("node_modules").join("@local-dsh").join("local-dsh");
-    if !installed.join("package.json").is_file() {
+fn mirror_managed_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResult<()> {
+    let source = safe_join(&runtime.root, &runtime.manifest.entries.local_dsh_plugin)?;
+    if !source.join("package.json").is_file() {
         return Err(AppError::Message(
-            "Local DSH profile plugin is missing after install".into(),
+            "embedded Local DSH plugin is missing package.json".into(),
         ));
     }
     let scope = profile.join(".managed").join("@local-dsh");
@@ -342,16 +347,126 @@ fn mirror_managed_plugin(profile: &Path) -> AppResult<()> {
             AppError::io("remove partial managed Local DSH plugin", &partial, error)
         })?;
     }
-    copy_directory(&installed, &partial)?;
+    copy_directory(&source, &partial)?;
     if destination.exists() {
         fs::remove_dir_all(&destination).map_err(|error| {
             AppError::io("replace managed Local DSH plugin", &destination, error)
         })?;
     }
-    fs::rename(&partial, &destination).map_err(|error| {
-        AppError::io("install managed Local DSH plugin", &destination, error)
+    fs::rename(&partial, &destination)
+        .map_err(|error| AppError::io("install managed Local DSH plugin", &destination, error))?;
+    Ok(())
+}
+
+fn install_hub_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResult<()> {
+    let source = safe_join(&runtime.root, &runtime.manifest.entries.dsh_fish_hub)?;
+    let destination = profile.join("node_modules").join("@dsh-fish").join("hub");
+    let marker = destination.join(".local-dsh-runtime");
+    if marker.is_file()
+        && fs::read_to_string(&marker)
+            .is_ok_and(|value| value.trim() == runtime.manifest.runtime_id)
+        && plugin_tree_ready(&destination)
+    {
+        return Ok(());
+    }
+    replace_plugin_directory(
+        &source,
+        &destination,
+        Some(&runtime.manifest.runtime_id),
+        "dsh.fish hub plugin",
+    )
+}
+
+fn mirror_managed_hub_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResult<()> {
+    let source = safe_join(&runtime.root, &runtime.manifest.entries.dsh_fish_hub)?;
+    let destination = profile.join(".managed").join("@dsh-fish").join("hub");
+    replace_plugin_directory(&source, &destination, None, "managed dsh.fish hub plugin")
+}
+
+fn plugin_tree_ready(path: &Path) -> bool {
+    path.join("package.json").is_file()
+        && path.join("lib/index.js").is_file()
+        && path.join("lib/client.js").is_file()
+}
+
+fn replace_plugin_directory(
+    source: &Path,
+    destination: &Path,
+    runtime_id: Option<&str>,
+    label: &str,
+) -> AppResult<()> {
+    if !plugin_tree_ready(source) {
+        return Err(AppError::Message(format!(
+            "embedded {label} is missing package files"
+        )));
+    }
+    let Some(scope) = destination.parent() else {
+        return Err(AppError::Message(format!(
+            "{label} destination is missing a parent directory"
+        )));
+    };
+    fs::create_dir_all(scope).map_err(|error| {
+        AppError::Message(format!(
+            "create {label} scope ({}): {error}",
+            scope.display()
+        ))
+    })?;
+    let partial = scope.join(format!(
+        ".part-{}-{}",
+        destination
+            .file_name()
+            .map(|name| name.to_string_lossy())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
+    if partial.exists() {
+        fs::remove_dir_all(&partial).map_err(|error| {
+            AppError::Message(format!(
+                "remove partial {label} ({}): {error}",
+                partial.display()
+            ))
+        })?;
+    }
+    copy_directory(source, &partial)?;
+    if let Some(runtime_id) = runtime_id {
+        fs::write(partial.join(".local-dsh-runtime"), runtime_id).map_err(|error| {
+            AppError::Message(format!(
+                "write {label} marker ({}): {error}",
+                partial.display()
+            ))
+        })?;
+    }
+    if destination.exists() {
+        fs::remove_dir_all(destination).map_err(|error| {
+            AppError::Message(format!(
+                "replace {label} ({}): {error}",
+                destination.display()
+            ))
+        })?;
+    }
+    fs::rename(&partial, destination).map_err(|error| {
+        AppError::Message(format!(
+            "install {label} ({}): {error}",
+            destination.display()
+        ))
     })?;
     Ok(())
+}
+
+fn overlay_development_plugin_lib(profile: &Path) -> AppResult<()> {
+    let Some(source) = development_plugin_source() else {
+        return Ok(());
+    };
+    let destination = profile
+        .join("node_modules")
+        .join("@local-dsh")
+        .join("local-dsh");
+    if !destination.join("package.json").is_file() {
+        return Err(AppError::Message(
+            "Local DSH profile plugin is missing after install".into(),
+        ));
+    }
+    install_development_plugin_lib(&destination, &source)
 }
 
 #[cfg(debug_assertions)]
@@ -431,26 +546,25 @@ fn create_development_directory_link(source: &Path, destination: &Path) -> std::
 
 fn copy_directory(source: &Path, destination: &Path) -> AppResult<()> {
     fs::create_dir_all(destination)
-        .map_err(|error| AppError::io("create Local DSH plugin directory", destination, error))?;
+        .map_err(|error| AppError::io("create plugin directory", destination, error))?;
     let entries = fs::read_dir(source)
-        .map_err(|error| AppError::io("read embedded Local DSH plugin", source, error))?;
+        .map_err(|error| AppError::io("read embedded plugin", source, error))?;
     for entry in entries {
-        let entry = entry
-            .map_err(|error| AppError::io("read embedded Local DSH plugin entry", source, error))?;
+        let entry =
+            entry.map_err(|error| AppError::io("read embedded plugin entry", source, error))?;
         let source_path = entry.path();
         let destination_path = destination.join(entry.file_name());
-        let file_type = entry.file_type().map_err(|error| {
-            AppError::io("inspect embedded Local DSH plugin", &source_path, error)
-        })?;
+        let file_type = entry
+            .file_type()
+            .map_err(|error| AppError::io("inspect embedded plugin", &source_path, error))?;
         if file_type.is_dir() {
             copy_directory(&source_path, &destination_path)?;
         } else if file_type.is_file() {
-            fs::copy(&source_path, &destination_path).map_err(|error| {
-                AppError::io("copy embedded Local DSH plugin", &destination_path, error)
-            })?;
+            fs::copy(&source_path, &destination_path)
+                .map_err(|error| AppError::io("copy embedded plugin", &destination_path, error))?;
         } else {
             return Err(AppError::Message(format!(
-                "unsupported file in embedded Local DSH plugin: {}",
+                "unsupported file in embedded plugin: {}",
                 source_path.display()
             )));
         }
@@ -603,6 +717,8 @@ mod tests {
             super::MANAGED_PLUGIN_SPEC,
             "file:./.managed/@local-dsh/local-dsh"
         );
+        assert_eq!(super::MANAGED_HUB_SPEC, "file:./.managed/@dsh-fish/hub");
+        assert_eq!(super::HUB_PLUGIN, "@dsh-fish/hub");
     }
 
     #[test]
