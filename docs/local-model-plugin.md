@@ -1,7 +1,7 @@
 # 本地模型 DSH 插件
 
 > 状态：已实现
-> 更新时间：2026-08-22
+> 更新时间：2026-08-24
 
 本地模型能力以一个双面 DSH 插件 `@local-dsh/local-dsh` 接入，源码位于
 `packages/local-dsh`。它与桌面壳放在同一个 pnpm workspace 中发布，不拆成第二个仓库，
@@ -27,20 +27,31 @@ DSH React Client
 
 ## DSH 标准 profile
 
-桌面端运行 `dsh --profile local-dsh`。profile 位于：
+桌面端运行 `dsh --profile local-dsh`，并设置 `DSH_PROFILE=local-dsh`，这样
+`@dsh-fish/hub` 这类把 `current` 解析成环境变量的插件会写回本 profile，而不是落到
+默认的 `web`。profile 位于：
 
 ```text
 ${DSH_HOME:-~/.dsh}/profiles/local-dsh/
 ├─ package.json
 ├─ cordis.patch.yml
 ├─ pnpm-workspace.yaml
-└─ node_modules/@local-dsh/local-dsh/
+├─ .managed/
+│  ├─ @local-dsh/local-dsh/
+│  └─ @dsh-fish/hub/
+└─ node_modules/
+   ├─ @local-dsh/local-dsh/
+   └─ @dsh-fish/hub/
 ```
 
-`package.json` 的 bundle 顺序固定包含 `dsh-base`、`dsh-web-app` 和本插件，同时保留用户添加的其他
-bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子部署到 profile 的标准
-`node_modules`。这是 Node ESM 的正常包解析结构，Windows 不需要创建符号链接，也不会把整棵 DSH
-依赖复制到 profile。
+启动时从内置 runtime 把 `@local-dsh/local-dsh` 和 `@dsh-fish/hub` 复制到 `.managed` 与
+`node_modules`（已绑定当前 runtime ID 则跳过），设置里会出现 **dsh.fish** 一栏。`package.json` 的 bundle 顺序固定包含 `dsh-base`、`dsh-web-app`、本插件和商店，同时保留用户添加的其他 bundle。受管插件的依赖写成
+`file:./.managed/@local-dsh/local-dsh` 和 `file:./.managed/@dsh-fish/hub`，而不是 npm 版本号——前者
+包不发布到 registry，写成 `0.1.0` 会让随后的 `dsh plugin add` 在解析 profile 依赖时 404；后者钉在
+runtime lockfile 里，启动时不再访问 registry。
+插件在构建时进入内置 runtime，启动时按 runtime ID 原子部署到 `.managed` 和标准 `node_modules`。
+这是 Node ESM 的正常包解析结构，Windows 不需要创建符号链接，也不会把整棵 DSH 依赖复制到
+profile。
 
 配置、凭据、会话和模型仍全部使用标准 DSH Home。桌面应用不设置私有 `DSH_HOME`。
 

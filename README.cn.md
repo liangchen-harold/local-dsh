@@ -90,6 +90,8 @@ make build
 
 `make build` 使用该 Tag 作为 Local DSH 版本；HEAD 没有有效发布 Tag 时，会在打包前失败。
 
+Pull Request 和推送到 `main` 会在 Apple 芯片 macOS 与 Windows 上跑 `make check`。推送 `v<major>.<minor>.<patch>` Tag 会在 `macos-14` 上执行 `make build`、公证 DMG，并挂到 GitHub Release。签名所需 Secrets 见 [`Makefile.local.example`](./Makefile.local.example)。
+
 实现细节见[运行时打包设计](./docs/runtime-packaging.md)和 [Local DSH 插件设计](./docs/local-model-plugin.md)。
 
 ## 许可证

@@ -1,7 +1,7 @@
 # DeepSeek DSH 桌面客户端运行时与打包设计
 
 > 状态：当前实现约定
-> 更新时间：2026-08-22
+> 更新时间：2026-08-24
 > 适用范围：Tauri 2 桌面客户端，内置 DeepSeek Harness（`@deepseek-ai/dsh`）、Node.js、pnpm 和 llama.cpp
 
 ## 1. 文档目的
@@ -181,14 +181,15 @@ Node、pnpm 和 DSH 的版本统一由 `apps/desktop/packaging/runtime/package.j
   },
   "packageManager": "pnpm@11.22.0",
   "dependencies": {
-    "@deepseek-ai/dsh": "0.1.1-rc.2"
+    "@deepseek-ai/dsh": "0.1.1-rc.2",
+    "@dsh-fish/hub": "0.3.1"
   }
 }
 ```
 
 - `engines.node` 在本项目中使用精确版本，既表示兼容要求，也作为要下载和内置的 Node 版本；
 - `packageManager` 固定构建和随 runtime 提供的 pnpm；
-- `dependencies` 与 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 固定 DSH 及其完整生产依赖；
+- `dependencies` 与 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 固定 DSH、随应用发布的受管插件及其完整生产依赖；
 - 不使用 `latest`、`^` 或 `~` 作为发行输入。
 
 以上版本是初始候选值。实现时应在对应平台完成 runtime smoke test 后再固定。版本升级必须通过
@@ -234,6 +235,7 @@ runtime/
 │  └─ node_modules/
 │     ├─ @deepseek-ai/dsh/
 │     ├─ @local-dsh/local-dsh/
+│     ├─ @dsh-fish/hub/
 │     ├─ pnpm/
 │     └─ ...production dependency closure...
 ├─ tools/
@@ -261,7 +263,8 @@ runtime/
     "dsh": "lib/node_modules/@deepseek-ai/dsh/lib/bin.js",
     "pnpm": "lib/node_modules/pnpm/bin/pnpm.cjs",
     "llamaServer": "tools/llama/llama-server.exe",
-    "localDshPlugin": "lib/node_modules/@local-dsh/local-dsh"
+    "localDshPlugin": "lib/node_modules/@local-dsh/local-dsh",
+    "dshFishHub": "lib/node_modules/@dsh-fish/hub"
   }
 }
 ```
@@ -284,9 +287,11 @@ Rust Host 从 manifest 取得相对入口，不在多个模块中重复硬编码
 第一版优先使用 `pnpm deploy` 或经过验证的 hoisted 安装生成可搬运依赖闭包，不直接复制根目录
 开发用 `node_modules`。
 
-pnpm 本身进入 payload 是为了保留 DSH 标准插件管理能力。随桌面端发布的受管插件先进入 runtime，
-启动时再复制到标准 profile 的 `node_modules`，让 Node ESM 按正常目录规则解析；复制内容很小，
-不会重复整棵 DSH 依赖。用户自行安装的插件仍由 DSH/pnpm 按标准 profile 和 store 规则管理。
+pnpm 本身进入 payload 是为了保留 DSH 标准插件管理能力。随桌面端发布的受管插件（本地模型插件与
+`@dsh-fish/hub`）先进入 runtime，启动时再复制到 profile 的 `.managed` 和 `node_modules`。
+`package.json` 用 `file:` 指向 `.managed` 副本，这样 `dsh plugin add` 解析已有依赖时不会去 npm
+拉这些包。复制内容很小，不会重复整棵 DSH 依赖。用户自行安装的插件仍由 DSH/pnpm 按标准 profile
+和 store 规则管理。
 
 ## 8. Makefile 目标契约
 
@@ -339,7 +344,7 @@ React Client bundle。生成物是 runtime staging 的显式输入。
 依赖 `tools`，执行以下操作：
 
 1. 清理或创建当前 target 的临时 staging 目录；
-2. 使用 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 和本地 pnpm 安装生产依赖；
+2. 使用 `apps/desktop/packaging/runtime/pnpm-lock.yaml` 和本地 pnpm 安装生产依赖（含钉死的 `@dsh-fish/hub`）；
 3. 将目标平台 Node 可执行文件复制到 `payload/runtime/bin/`；
 4. 将 `packageManager` 指定的 pnpm 分发复制到 `payload/runtime/lib/node_modules/pnpm/`；
 5. 生成相对路径的 `dsh`/`pnpm` shim；
@@ -373,7 +378,7 @@ React Client bundle。生成物是 runtime staging 的显式输入。
 - 不存在逃逸 payload 的符号链接；
 - 在隔离工作目录和临时 `DSH_HOME` 中部署桌面 profile 插件；
 - 执行 `dsh --profile local-dsh --dump-config`；
-- 确认插件节点已经进入最终 Cordis 配置树。
+- 确认本地模型插件与 `@dsh-fish/hub` 已经进入最终 Cordis 配置树。
 
 构建期 smoke test 必须设置临时 `DSH_HOME`，不得读取或修改开发者现有的 `~/.dsh`。这是测试
 隔离措施；正式应用启动时仍采用标准 DSH Home 解析规则。
@@ -435,7 +440,8 @@ HEAD 带唯一 `v<major>.<minor>.<patch>` Tag，并用该 Tag 覆盖 Tauri 平�
 平台产物：
 
 - Windows：`tauri build --no-bundle`，发布签名后的单 EXE；
-- macOS：`make build` 通过 `--bundles app,dmg` 同时生成、签名并公证 `.app` 和 `.dmg`；
+- macOS：`make build` 通过 `--bundles app,dmg` 同时生成、签名并公证 `.app` 和 `.dmg`。
+  GitHub Actions 设置 `CI=true` 时跳过 `website-dmg`，避免把公证 DMG 写进仓库工作区；网站更新仍是本地或后续独立步骤。
 - Linux：第一阶段生成 AppImage，后续按需要增加 deb/rpm。
 
 ### 8.12 清理目标
@@ -534,6 +540,7 @@ Rust Host 从已验证 runtime manifest 解析入口，并以固定参数启动�
 
 ```text
 PATH=<runtime>/bin + inherited safe PATH
+DSH_PROFILE=local-dsh
 ```
 
 Host 不主动覆盖 `DSH_HOME`。若父进程环境已经设置 `DSH_HOME`，原样传递；否则让 DSH 按标准
@@ -709,6 +716,17 @@ DSH Web UI 是本地代理控制面，能够驱动文件访问和命令执行，
 因为 DSH 依赖包含平台原生模块，默认不从 macOS 交叉生成 Windows/Linux runtime。若未来启用
 交叉编译，也必须先证明依赖解析、optionalDependencies、原生模块和签名结果与原生 runner 一致。
 
+### 15.1 GitHub Actions
+
+CI 只调用仓库 Makefile，不另走 `tauri-action` 默认打包路径。
+
+- `.github/workflows/check.yml`：Pull Request 与 `main` 在 `macos-14` 和 `windows-latest` 上执行 `make check`。不注入签名密钥。`GITHUB_TOKEN` 仅 `contents: read`。
+- `.github/workflows/release.yml`：推送唯一的 `v<major>.<minor>.<patch>` Tag 后，在 `macos-14` 上导入 Developer ID、执行 `make build`、公证 DMG，再把 DMG、runtime 外层 manifest 和 `SHA256SUMS.txt` 挂到该 Tag 的 GitHub Release。
+- 缓存 `.build/downloads`、`.build/pnpm-store` 和 Cargo registry；不缓存已签名 runtime payload 或最终 `.app`/DMG。
+- Windows 已签名便携 EXE 与 Linux AppImage 仍按上表在原生 runner 补齐，不在第一版 Release 工作流中发布。
+
+macOS 发版 Secrets 与本机 `Makefile.local` 对应，外加 CI 专用的证书材料，见 `Makefile.local.example`。证书在 job 内导入临时 keychain，公证 API Key 写入 `$RUNNER_TEMP`，job 结束删除。工作流不得打印这些值。
+
 ## 16. 验证要求
 
 每个平台至少执行以下验证：
@@ -769,5 +787,6 @@ DSH Web UI 是本地代理控制面，能够驱动文件访问和命令执行，
 ## 19. 后续工作
 
 当前开发平台已经完成 runtime、Tauri 启动、标准 DSH profile、本地模型插件、下载器和 llama.cpp
-控制链路。发布前仍需在 Windows x64 原生 runner 验证便携单 EXE，在 macOS 完成签名/公证，
-并补齐 CI 构建矩阵、干净虚拟机 smoke、真实测试 GGUF 推理以及旧 runtime/模型清理界面。
+控制链路，以及 `make check` / 公证 macOS DMG 的 GitHub Actions。发布前仍需在 Windows x64 原生
+runner 验证并签名便携单 EXE，补齐 Linux AppImage、干净虚拟机 smoke、真实测试 GGUF 推理以及
+旧 runtime/模型清理界面。

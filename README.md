@@ -90,6 +90,8 @@ make build
 
 `make build` uses the Tag as the Local DSH version and fails before packaging when HEAD has no valid release Tag.
 
+Pull requests and pushes to `main` run `make check` on macOS (Apple silicon) and Windows. Pushing a `v<major>.<minor>.<patch>` tag runs `make build` on `macos-14`, notarizes the DMG, and attaches it to the GitHub Release. Signing secrets are listed in [`Makefile.local.example`](./Makefile.local.example).
+
 Implementation details are documented in [Runtime Packaging](./docs/runtime-packaging.md) and [Local DSH Plugin](./docs/local-model-plugin.md).
 
 ## License
