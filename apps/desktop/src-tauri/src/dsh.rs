@@ -168,6 +168,8 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+const MANAGED_PLUGIN_SPEC: &str = "file:./.managed/@local-dsh/local-dsh";
+
 fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
     const LEGACY_BUNDLE: &str = "@local-dsh/dsh-local-model";
     const REQUIRED_BUNDLES: [&str; 3] = [
@@ -210,7 +212,7 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
     dependencies.remove(LEGACY_BUNDLE);
     dependencies.insert(
         "@local-dsh/local-dsh".to_owned(),
-        Value::String(runtime.manifest.versions.local_dsh_plugin.clone()),
+        Value::String(MANAGED_PLUGIN_SPEC.into()),
     );
     root.insert(
         "localDsh".to_owned(),
@@ -260,6 +262,7 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
         .map_err(|error| AppError::io("create Local DSH profile workspace", &workspace, error))?;
     }
     install_profile_plugin(&directory, runtime)?;
+    mirror_managed_plugin(&directory)?;
     Ok(())
 }
 
@@ -317,6 +320,35 @@ fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResu
     if let Some(source) = development_source.as_deref() {
         install_development_plugin_lib(&destination, source)?;
     }
+    Ok(())
+}
+
+fn mirror_managed_plugin(profile: &Path) -> AppResult<()> {
+    let installed = profile.join("node_modules").join("@local-dsh").join("local-dsh");
+    if !installed.join("package.json").is_file() {
+        return Err(AppError::Message(
+            "Local DSH profile plugin is missing after install".into(),
+        ));
+    }
+    let scope = profile.join(".managed").join("@local-dsh");
+    let destination = scope.join("local-dsh");
+    fs::create_dir_all(&scope)
+        .map_err(|error| AppError::io("create managed Local DSH plugin scope", &scope, error))?;
+    let partial = scope.join(format!(".local-dsh.part-{}", std::process::id()));
+    if partial.exists() {
+        fs::remove_dir_all(&partial).map_err(|error| {
+            AppError::io("remove partial managed Local DSH plugin", &partial, error)
+        })?;
+    }
+    copy_directory(&installed, &partial)?;
+    if destination.exists() {
+        fs::remove_dir_all(&destination).map_err(|error| {
+            AppError::io("replace managed Local DSH plugin", &destination, error)
+        })?;
+    }
+    fs::rename(&partial, &destination).map_err(|error| {
+        AppError::io("install managed Local DSH plugin", &destination, error)
+    })?;
     Ok(())
 }
 
@@ -560,3 +592,14 @@ fn hide_console(command: &mut Command) {
 
 #[cfg(not(windows))]
 fn hide_console(_command: &mut Command) {}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn managed_plugin_spec_is_a_local_file_dependency() {
+        assert_eq!(
+            super::MANAGED_PLUGIN_SPEC,
+            "file:./.managed/@local-dsh/local-dsh"
+        );
+    }
+}

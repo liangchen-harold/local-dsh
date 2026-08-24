@@ -736,14 +736,17 @@ async function checkRuntime() {
   await writeFile(join(profileDir, 'package.json'), `${JSON.stringify({
     name: 'dsh-profile-local-dsh',
     private: true,
-    dependencies: { '@local-dsh/local-dsh': manifest.versions.localDshPlugin },
+    dependencies: { '@local-dsh/local-dsh': 'file:./.managed/@local-dsh/local-dsh' },
     dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@local-dsh/local-dsh'] } },
   }, null, 2)}\n`);
   await writeFile(join(profileDir, 'cordis.patch.yml'), '[]\n');
   await writeFile(join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n');
   const profilePlugin = join(profileDir, 'node_modules', '@local-dsh', 'local-dsh');
+  const managedPlugin = join(profileDir, '.managed', '@local-dsh', 'local-dsh');
   await mkdir(dirname(profilePlugin), { recursive: true });
+  await mkdir(dirname(managedPlugin), { recursive: true });
   await cp(join(payloadDir, manifest.entries.localDshPlugin), profilePlugin, { recursive: true });
+  await cp(profilePlugin, managedPlugin, { recursive: true });
   const launchWorkspace = join(profileHome, 'launch-workspace');
   await mkdir(launchWorkspace);
   try {

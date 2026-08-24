@@ -34,13 +34,16 @@ ${DSH_HOME:-~/.dsh}/profiles/local-dsh/
 ├─ package.json
 ├─ cordis.patch.yml
 ├─ pnpm-workspace.yaml
+├─ .managed/@local-dsh/local-dsh/
 └─ node_modules/@local-dsh/local-dsh/
 ```
 
 `package.json` 的 bundle 顺序固定包含 `dsh-base`、`dsh-web-app` 和本插件，同时保留用户添加的其他
-bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子部署到 profile 的标准
-`node_modules`。这是 Node ESM 的正常包解析结构，Windows 不需要创建符号链接，也不会把整棵 DSH
-依赖复制到 profile。
+bundle。受管插件的依赖写成 `file:./.managed/@local-dsh/local-dsh`，而不是一个 npm 版本号——该
+包不发布到 registry，写成 `0.1.0` 会让随后的 `dsh plugin add` 在解析 profile 依赖时 404。
+插件在构建时进入内置 runtime，启动时按 runtime ID 原子部署到 `.managed` 和标准 `node_modules`。
+这是 Node ESM 的正常包解析结构，Windows 不需要创建符号链接，也不会把整棵 DSH 依赖复制到
+profile。
 
 配置、凭据、会话和模型仍全部使用标准 DSH Home。桌面应用不设置私有 `DSH_HOME`。
 

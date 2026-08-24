@@ -285,8 +285,9 @@ Rust Host 从 manifest 取得相对入口，不在多个模块中重复硬编码
 开发用 `node_modules`。
 
 pnpm 本身进入 payload 是为了保留 DSH 标准插件管理能力。随桌面端发布的受管插件先进入 runtime，
-启动时再复制到标准 profile 的 `node_modules`，让 Node ESM 按正常目录规则解析；复制内容很小，
-不会重复整棵 DSH 依赖。用户自行安装的插件仍由 DSH/pnpm 按标准 profile 和 store 规则管理。
+启动时再复制到 profile 的 `.managed` 和 `node_modules`。`package.json` 用 `file:` 指向
+`.managed` 副本，这样 `dsh plugin add` 解析已有依赖时不会去 npm 拉这个未发布的包。复制内容很
+小，不会重复整棵 DSH 依赖。用户自行安装的插件仍由 DSH/pnpm 按标准 profile 和 store 规则管理。
 
 ## 8. Makefile 目标契约
 
