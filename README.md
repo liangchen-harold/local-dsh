@@ -1,4 +1,4 @@
-<p align="right"><a href="./README.cn.md">简体中文</a></p>
+<p align="right"><a href="./README.en.md">English</a></p>
 
 <p align="center">
   <img src="./apps/desktop/src-tauri/icon.svg" width="96" height="96" alt="Local DSH" />
@@ -7,63 +7,76 @@
 <h1 align="center">Local DSH</h1>
 
 <p align="center">
-  A ready-to-run desktop client for local AI agents, built on DeepSeek Harness and llama.cpp.
+  基于 DeepSeek Harness 与 llama.cpp 构建，下载即用的本地 AI Agent 桌面客户端。
 </p>
 
 <p align="center">
-  <a href="https://localdsh.com">Website</a> ·
-  <a href="https://github.com/liangchen-harold/local-dsh/releases">Download for macOS</a> ·
-  <a href="./docs/runtime-packaging.md">Documentation</a>
+  <a href="https://localdsh.com">官方网站</a> ·
+  <a href="https://github.com/liangchen-harold/local-dsh/releases">下载 macOS 版</a> ·
+  <a href="./docs/runtime-packaging.md">项目文档</a>
 </p>
 
-Local DSH brings the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Agent Loop and local GGUF models into one desktop application. Node.js, pnpm, DSH, and llama.cpp are included, so the distributed app does not depend on a system runtime.
+Local DSH 将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Agent Loop 与本地 GGUF 模型整合到一个桌面应用中。发行包内置 Node.js、pnpm、DSH 和 llama.cpp，不依赖系统运行环境。
 
-> Local DSH is an independently maintained open-source community project. It is not affiliated with, endorsed by, or sponsored by DeepSeek.
+> Local DSH 是由社区独立维护的开源项目，非 DeepSeek 官方产品，与 DeepSeek 无隶属、背书或赞助关系。
 
-![Local DSH](./apps/website/public/assets/screenshot-en-ns.png)
+![Local DSH](./apps/website/public/assets/screenshot-cn-ns.png)
 
-## Highlights
+## 主要特性
 
-- Run fully locally with integrated on-device inference acceleration.
-- Download and switch models directly from the DSH settings interface.
-- Fall back from Hugging Face to ModelScope when the primary download is unavailable or too slow.
-- Keep models, sessions, and inference data in the standard DSH home on your machine.
-- Use upstream DSH and its plugin ecosystem.
+- 可以纯本地运行，集成端侧推理加速。
+- 直接在 DSH 设置界面下载和切换模型。
+- Hugging Face 不可用或速度过慢时自动切换至 ModelScope。
+- 模型、会话与推理数据保存在本机标准 DSH Home 中。
+- 使用原版 DSH 和插件生态。
 
-## Design Philosophy
+## 本地模型硬件支持
 
-### Use the right technology for the right problem
+当前版本已针对 Apple M系列芯片 Mac 进行适配：
 
-- No technology is inherently good or bad. It becomes valuable when applied to the right problem.
-- The same principle appears in economic exchange: one person may excel at farming, another at textiles, and another at scientific research. When people specialize and exchange what they produce, they achieve greater returns for the same total investment of time—a win-win outcome.
+| 统一内存 | Qwen3.5 2B | Qwen3.5 4B | Qwen3.5 9B | Qwen3.8 27B |
+| --- | --- | --- | --- | --- |
+| 8 GB | ✓ | ✓ | — | — |
+| 16 GB | ✓ | ✓ | ✓ | — |
+| 32 GB | ✓ | ✓ | ✓ | ✓ |
+| 48 GB 及以上 | ✓ | ✓ | ✓ | ✓ |
 
-### AI should adapt to people and problems—not the other way around
+## 思考·设计哲学
 
-- A language should not be chosen for every task simply because AI is especially capable with it. The problem should determine the right technology, and AI should adapt to that technology—which it already does remarkably well.
+#### 要用适合的技术解决适合的问题
 
-### Humans make decisions; AI supports research and execution
+- 技术没有绝对的好与坏，用在合适的地方就是好的。
+- 并不是说AI擅长某某语言，就无论做什么都要用这个语言。恰恰相反，AI提供了用最适合的方式做某件事情的能力。如果速度和尺寸是至关重要的，那就让AI用Rust或者C++甚至是汇编来实现。
 
-- High-quality decisions require broad research and deep thought. Research can draw on search engines or AI, but deep thinking still belongs to people.
-- Choices and decisions are what distinguish one person from another.
-- When the underlying choice or decision is wrong, hard work alone has little value. AI makes this especially clear.
+#### 人要找到和AI的相处方式
 
-**Local DSH** is one practical expression of these ideas. Every choice in the project reflects human judgment. I make a deliberate effort to keep the codebase from becoming an AI-generated mess, and instead understand each problem efficiently and make each decision with care. For example:
+- 李飞飞提出“苏格拉底式提问”是最好的prompt，和我的思想不谋而合。人不能在不明真相的时候急于给AI下指令。好的指令遵循是双刃剑，如果你的指令和方向是错的，那么AI会把这个错误无限放大。
+- 如果你希望理解一件事情，那么AI无疑是一个得力的助手。
+- 如果你抗拒理解，只想要一个结果，那么AI会把你很好的蒙在鼓里。
 
-- Does the application need to bundle Chromium? No. Local DSH uses Tauri instead of Electron, reducing package size by about 30% while substantially improving startup speed.
+#### 最终是人去做决策，AI只能提供决策前的信息收集，和决策后的执行能力
 
-- What if the user already has Node.js and DSH installed? Local DSH ships isolated copies of both, preventing conflicts with the user's environment.
+- 高质量的决策需要广泛的调查，和深入的思考。广泛的调查可以基于搜索引擎，也可以基于AI，但深入的思考，目前还只能由人来做。
+- 是选择和决策拉开了人与人的差距。
+- 如果选择和决策是错的话，辛苦，并不值钱。这一点在AI身上体现的淋漓尽致。
 
-## Download
+**Local DSH** 是这些思想的一次实践。面对众多的选择，每一次选择和决策，都有人类思考的痕迹，我极力避免让代码变成AI堆砌的屎山，力求高效的理解并做出每一个决策，比如：
 
-The current public build supports macOS on Apple silicon. Download the signed and notarized DMG from [GitHub Releases](https://github.com/liangchen-harold/local-dsh/releases).
+- 需要打包chromium吗？不需要，那就选择tauri，而不是electron，这样可以减少30%的体积，还能大幅提升启动速度。
 
-Models are downloaded on demand and are not included in the application package.
+- 如果用户自己也装了node和dsh，冲突怎么办？所以要完全独立的node和dsh，和用户环境互不干扰。
 
-## Development
+## 下载
 
-The repository requires Rust 1.85 or newer, GNU Make, and the platform prerequisites for Tauri 2. Node.js and pnpm are bootstrapped at the versions pinned by the repository.
+当前公开版本支持 Apple 芯片 Mac。可从 [GitHub Releases](https://github.com/liangchen-harold/local-dsh/releases) 下载已经签名并公证的 DMG。
 
-On Windows, run `make` from Git Bash so the build uses the Bash, curl, tar, unzip, and `sha256sum` tools provided by Git for Windows.
+模型按需下载，不包含在应用安装包中。
+
+## 开发
+
+开发环境需要 Rust 1.85 或更高版本、GNU Make，以及 Tauri 2 对应平台的编译环境。Node.js 和 pnpm 会按照仓库锁定的版本自动准备。
+
+Windows 请从 Git Bash 运行 `make`，以使用 Git for Windows 提供的 Bash、curl、tar、unzip 和 `sha256sum`。
 
 ```bash
 git clone https://github.com/liangchen-harold/local-dsh.git
@@ -71,27 +84,34 @@ cd local-dsh
 make dev
 ```
 
-Common targets:
+常用目标：
 
 ```text
-make dev       Start the Tauri development app
-make check     Run plugin, runtime, and Rust checks
-make build     Build the platform release artifacts
+make dev       启动 Tauri 开发应用
+make check     检查插件、运行时与 Rust 代码
+make build     构建当前平台的发行产物
 ```
 
-On macOS, release builds require Developer ID signing and notarization values in `Makefile.local`; see [`Makefile.local.example`](./Makefile.local.example).
+macOS 发行构建需要在 `Makefile.local` 中配置 Developer ID 签名与公证参数，参考 [`Makefile.local.example`](./Makefile.local.example)。
 
-A release build must come from a clean commit tagged with `v<major>.<minor>.<patch>`:
+发行构建必须来自带有 `v<major>.<minor>.<patch>` Tag 的干净提交：
 
 ```bash
 git tag -a v0.1.0 -m "Local DSH v0.1.0"
 make build
 ```
 
-`make build` uses the Tag as the Local DSH version and fails before packaging when HEAD has no valid release Tag.
+`make build` 使用该 Tag 作为 Local DSH 版本；HEAD 没有有效发布 Tag 时，会在打包前失败。
 
-Implementation details are documented in [Runtime Packaging](./docs/runtime-packaging.md) and [Local DSH Plugin](./docs/local-model-plugin.md).
+实现细节见[运行时打包设计](./docs/runtime-packaging.md)和 [Local DSH 插件设计](./docs/local-model-plugin.md)。
 
-## License
+## 友情链接
 
-Local DSH is licensed under the [Apache License 2.0](./LICENSE). Bundled components remain subject to their respective licenses; see [Third-Party Notices](./THIRD_PARTY_NOTICES.md).
+| 站点 | 链接 |
+| --- | --- |
+| DSH 插件站 | [dsh.fish](http://dsh.fish/) |
+| LINUX DO 开源社区 | [linux.do](https://linux.do) |
+
+## 许可证
+
+Local DSH 使用 [Apache License 2.0](./LICENSE) 开源。内置组件继续遵循各自许可证，详见[第三方声明](./THIRD_PARTY_NOTICES.md)。
