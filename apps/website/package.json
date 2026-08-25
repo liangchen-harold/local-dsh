@@ -6,11 +6,12 @@
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && node scripts/render-locales.mjs",
-    "preview": "vite preview"
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
   },
   "devDependencies": {
-    "vite": "8.2.2"
+    "@astrojs/sitemap": "3.7.3",
+    "astro": "7.2.6"
   }
 }

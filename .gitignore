@@ -1,4 +1,5 @@
 .build/
+.astro/
 dist/
 node_modules/
 packages/local-dsh/lib/

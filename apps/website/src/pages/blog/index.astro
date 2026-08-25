@@ -1,0 +1,75 @@
+---
+import { getCollection, render } from 'astro:content';
+import { formatPostDate, postPath } from '../../blog.js';
+import SiteHeader from '../../components/SiteHeader.astro';
+import SiteLayout from '../../layouts/SiteLayout.astro';
+import { absoluteUrl, siteOrigin } from '../../locales.js';
+
+const posts = (await getCollection('blog', ({ data }) => !data.draft && data.lang === 'zh'))
+  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+const renderedPosts = await Promise.all(posts.map(async (post) => {
+  const { Content } = await render(post);
+  return { post, Content };
+}));
+
+const title = 'Blog — Local DSH';
+const description = 'Local DSH 项目动态、使用指南、本地模型选择与端侧 AI Agent 实践。';
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'Blog',
+  '@id': `${siteOrigin}/blog/#blog`,
+  url: `${siteOrigin}/blog/`,
+  name: 'Local DSH Blog',
+  description,
+  inLanguage: 'zh-CN',
+  publisher: {
+    '@type': 'Organization',
+    name: 'Local DSH Community',
+  },
+  blogPost: posts.map((post) => ({
+    '@type': 'BlogPosting',
+    headline: post.data.title,
+    url: absoluteUrl(postPath(post)),
+    datePublished: post.data.pubDate.toISOString(),
+    author: {
+      '@type': 'Person',
+      name: post.data.author,
+    },
+  })),
+};
+---
+
+<SiteLayout
+  title={title}
+  description={description}
+  path="/blog/"
+  theme="light"
+  structuredData={structuredData}
+>
+  <div class="page-shell content-page-shell">
+    <SiteHeader current="blog" />
+
+    <main class="blog-main">
+      <section class="expanded-posts" aria-label="文章">
+        {renderedPosts.map(({ post, Content }) => (
+          <article class="expanded-post" id={post.data.slug}>
+            <header class="expanded-post-header">
+              <h2>
+                <a href={postPath(post)}>{post.data.title}</a>
+              </h2>
+              <div class="article-meta">
+                <time datetime={post.data.pubDate.toISOString()}>{formatPostDate(post.data.pubDate)}</time>
+                <span class="article-author">{post.data.author}</span>
+                {post.data.tags.map((tag) => <span class="article-tag">{tag}</span>)}
+              </div>
+            </header>
+
+            <div class="article-content expanded-post-content">
+              <Content />
+            </div>
+          </article>
+        ))}
+      </section>
+    </main>
+  </div>
+</SiteLayout>

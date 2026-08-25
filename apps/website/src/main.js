@@ -1,14 +1,6 @@
-import './styles.css';
-import { initAnalytics } from './analytics.js';
 import { localeFromPath, translations } from './locales.js';
 import { initShaderBackground } from './shader-background.js';
 
-initAnalytics();
-
-const languageToggle = document.querySelector('#language-toggle');
-const languagePicker = document.querySelector('.language-picker');
-const languageOptionsPanel = document.querySelector('#language-options');
-const languageOptions = [...document.querySelectorAll('.language-option')];
 const descriptionMeta = document.querySelector('meta[name="description"]');
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const disclaimer = document.querySelector('.disclaimer');
@@ -45,60 +37,7 @@ function applyLocale(nextLocale) {
     if (copy[key]) element.setAttribute('src', copy[key]);
   });
 
-  languageOptions.forEach((option) => {
-    option.setAttribute('aria-checked', String(option.dataset.locale === locale));
-  });
 }
-
-function setLanguageMenuOpen(isOpen, focusTarget) {
-  languageToggle.setAttribute('aria-expanded', String(isOpen));
-  languageOptionsPanel.hidden = !isOpen;
-  if (isOpen && focusTarget) focusTarget.focus();
-}
-
-languageToggle.addEventListener('click', (event) => {
-  event.stopPropagation();
-  setLanguageMenuOpen(languageOptionsPanel.hidden);
-});
-
-languageToggle.addEventListener('keydown', (event) => {
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-  event.preventDefault();
-  const selectedIndex = Math.max(0, languageOptions.findIndex((option) => option.dataset.locale === locale));
-  const targetIndex = event.key === 'ArrowDown' ? selectedIndex : (selectedIndex - 1 + languageOptions.length) % languageOptions.length;
-  setLanguageMenuOpen(true, languageOptions[targetIndex]);
-});
-
-languageOptions.forEach((option) => {
-  option.addEventListener('click', (event) => {
-    event.stopPropagation();
-    setLanguageMenuOpen(false);
-    if (option.dataset.locale === locale) {
-      event.preventDefault();
-      languageToggle.focus();
-    }
-  });
-});
-
-languageOptionsPanel.addEventListener('keydown', (event) => {
-  const currentIndex = languageOptions.indexOf(document.activeElement);
-  let nextIndex;
-
-  if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % languageOptions.length;
-  if (event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + languageOptions.length) % languageOptions.length;
-  if (event.key === 'Home') nextIndex = 0;
-  if (event.key === 'End') nextIndex = languageOptions.length - 1;
-
-  if (nextIndex === undefined) return;
-  event.preventDefault();
-  languageOptions[nextIndex].focus();
-});
-
-languagePicker.addEventListener('focusout', () => {
-  requestAnimationFrame(() => {
-    if (!languagePicker.contains(document.activeElement)) setLanguageMenuOpen(false);
-  });
-});
 
 function setDisclaimerOpen(isOpen) {
   disclaimer.classList.toggle('is-open', isOpen);
@@ -112,16 +51,10 @@ disclaimerTrigger.addEventListener('click', (event) => {
 
 document.addEventListener('click', (event) => {
   if (!disclaimer.contains(event.target)) setDisclaimerOpen(false);
-  if (!languagePicker.contains(event.target)) setLanguageMenuOpen(false);
 });
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-
-  if (!languageOptionsPanel.hidden) {
-    setLanguageMenuOpen(false);
-    languageToggle.focus();
-  }
 
   if (disclaimer.classList.contains('is-open')) {
     setDisclaimerOpen(false);

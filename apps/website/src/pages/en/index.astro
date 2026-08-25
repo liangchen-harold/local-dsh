@@ -1,0 +1,27 @@
+---
+import HomePage from '../../components/HomePage.astro';
+import SiteLayout from '../../layouts/SiteLayout.astro';
+import { translations } from '../../locales.js';
+import { softwareStructuredData } from '../../seo.js';
+
+const copy = translations.en;
+---
+
+<SiteLayout
+  title={copy.title}
+  description={copy.descriptionMeta}
+  path={copy.path}
+  lang={copy.lang}
+  ogLocale={copy.ogLocale}
+  ogLocaleAlternate={copy.ogLocaleAlternate}
+  image={copy.screenshot}
+  imageAlt={copy.previewLabel}
+  alternateLinks={[
+    { lang: 'zh-CN', path: '/' },
+    { lang: 'en', path: '/en/' },
+    { lang: 'x-default', path: '/' },
+  ]}
+  structuredData={softwareStructuredData(copy)}
+>
+  <HomePage locale="en" />
+</SiteLayout>

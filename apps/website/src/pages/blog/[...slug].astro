@@ -1,0 +1,89 @@
+---
+import { getCollection, render } from 'astro:content';
+import { formatPostDate, postPath } from '../../blog.js';
+import SiteHeader from '../../components/SiteHeader.astro';
+import SiteLayout from '../../layouts/SiteLayout.astro';
+import { absoluteUrl, siteOrigin } from '../../locales.js';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('blog', ({ data }) => !data.draft && data.lang === 'zh');
+  return posts.map((post) => ({
+    params: { slug: post.data.slug },
+    props: { post },
+  }));
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+const path = postPath(post);
+const title = `${post.data.title} — Local DSH Blog`;
+const publishedIso = post.data.pubDate.toISOString();
+const modifiedIso = (post.data.updatedDate ?? post.data.pubDate).toISOString();
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'BlogPosting',
+  '@id': `${absoluteUrl(path)}#article`,
+  mainEntityOfPage: absoluteUrl(path),
+  headline: post.data.title,
+  description: post.data.description,
+  datePublished: publishedIso,
+  dateModified: modifiedIso,
+  inLanguage: 'zh-CN',
+  author: {
+    '@type': 'Person',
+    name: post.data.author,
+  },
+  publisher: {
+    '@type': 'Organization',
+    name: 'Local DSH Community',
+    url: siteOrigin,
+  },
+};
+---
+
+<SiteLayout
+  title={title}
+  description={post.data.description}
+  path={path}
+  theme="light"
+  type="article"
+  structuredData={structuredData}
+>
+  <div class="page-shell content-page-shell">
+    <SiteHeader current="blog" />
+
+    <main class="article-main">
+      <nav class="breadcrumb" aria-label="面包屑导航">
+        <a href="/">Local DSH</a>
+        <span aria-hidden="true">/</span>
+        <a href="/blog/">Blog</a>
+      </nav>
+
+      <article>
+        <header class="article-header">
+          <h1>{post.data.title}</h1>
+          <div class="article-meta">
+            <time datetime={publishedIso}>{formatPostDate(post.data.pubDate)}</time>
+            <span class="article-author">{post.data.author}</span>
+            {post.data.tags.map((tag) => <span class="article-tag">{tag}</span>)}
+          </div>
+          <p>{post.data.description}</p>
+        </header>
+
+        <div class="article-divider" aria-hidden="true"></div>
+        <div class="article-content">
+          <Content />
+        </div>
+
+        <footer class="article-footer">
+          <a href="/blog/">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m14 7-5 5 5 5M9 12h10" />
+            </svg>
+            返回 Blog
+          </a>
+        </footer>
+      </article>
+    </main>
+  </div>
+</SiteLayout>

@@ -1,0 +1,185 @@
+---
+interface Props {
+  locale?: 'zh' | 'en';
+  current?: 'home' | 'blog';
+}
+
+const {
+  locale = 'zh',
+  current = 'home',
+} = Astro.props;
+
+const homePath = locale === 'en' ? '/en/' : '/';
+const homeLabel = locale === 'en' ? 'Home' : '首页';
+const homeAriaLabel = locale === 'en' ? 'Local DSH home' : 'Local DSH 首页';
+const primaryNavigationLabel = locale === 'en' ? 'Primary navigation' : '主导航';
+const languageMenuLabel = locale === 'en' ? 'Select language' : '选择语言';
+const githubLabel = locale === 'en'
+  ? 'GitHub, opens in a new tab'
+  : 'GitHub，在新标签页中打开';
+const showBrand = current !== 'home';
+const showLanguagePicker = current === 'home';
+---
+
+<header class="site-header">
+  {showBrand ? (
+    <a class="site-brand" href={homePath} aria-label={homeAriaLabel}>
+      <span class="site-brand-local">Local</span>
+      <span>DSH</span>
+    </a>
+  ) : (
+    <span class="site-brand-spacer" aria-hidden="true"></span>
+  )}
+
+  <nav class="primary-navigation" aria-label={primaryNavigationLabel}>
+    <a
+      class="primary-nav-link"
+      href={homePath}
+      aria-current={current === 'home' ? 'page' : undefined}
+      data-umami-event="navigation"
+      data-umami-event-destination="home"
+      data-umami-event-location="header"
+    >
+      {homeLabel}
+    </a>
+    <a
+      class="primary-nav-link"
+      href="/blog/"
+      hreflang="zh-CN"
+      aria-current={current === 'blog' ? 'page' : undefined}
+      data-umami-event="navigation"
+      data-umami-event-destination="blog"
+      data-umami-event-location="header"
+    >
+      Blog
+    </a>
+  </nav>
+
+  <div class="header-utilities">
+    <a
+      class="github-link"
+      href="https://github.com/liangchen-harold/local-dsh"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={githubLabel}
+      data-umami-event="outbound-link"
+      data-umami-event-destination="github"
+      data-umami-event-repository="liangchen-harold/local-dsh"
+      data-umami-event-location="header"
+    >
+      <svg class="github-mark" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2.8a9.4 9.4 0 0 0-3 18.3c.5.1.7-.2.7-.5v-1.8c-2.9.6-3.5-1.2-3.5-1.2-.5-1.2-1.2-1.5-1.2-1.5-1-.7.1-.7.1-.7 1.1.1 1.7 1.1 1.7 1.1 1 1.7 2.6 1.2 3 .9.1-.7.4-1.2.7-1.5-2.3-.3-4.7-1.1-4.7-5.1 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.7 9.7 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 4-2.4 4.8-4.7 5.1.4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5A9.4 9.4 0 0 0 12 2.8Z" />
+      </svg>
+      <span class="github-label">GitHub</span>
+    </a>
+
+    {showLanguagePicker && (
+      <div class="language-picker">
+        <button
+          class="language-toggle"
+          id="language-toggle"
+          type="button"
+          aria-label={languageMenuLabel}
+          data-i18n-aria-label="languageMenuLabel"
+          aria-haspopup="menu"
+          aria-controls="language-options"
+          aria-expanded="false"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3c2.2 2.45 3.4 5.5 3.4 9s-1.2 6.55-3.4 9c-2.2-2.45-3.4-5.5-3.4-9S9.8 5.45 12 3Z" />
+          </svg>
+        </button>
+
+        <div
+          class="language-options"
+          id="language-options"
+          role="menu"
+          aria-label={languageMenuLabel}
+          data-i18n-aria-label="languageMenuLabel"
+          hidden
+        >
+          <a class="language-option" href="/" hreflang="zh-CN" role="menuitemradio" data-locale="zh" aria-checked={String(locale === 'zh')}>
+            <span>中文</span>
+            <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>
+          </a>
+          <a class="language-option" href="/en/" hreflang="en" role="menuitemradio" data-locale="en" aria-checked={String(locale === 'en')}>
+            <span>English</span>
+            <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>
+          </a>
+        </div>
+      </div>
+    )}
+  </div>
+</header>
+
+<script>
+  const languageToggle = document.querySelector('#language-toggle');
+  const languagePicker = document.querySelector('.language-picker');
+  const languageOptionsPanel = document.querySelector('#language-options');
+  const languageOptions = [...document.querySelectorAll('.language-option')];
+
+  if (languageToggle && languagePicker && languageOptionsPanel) {
+    const setLanguageMenuOpen = (isOpen, focusTarget) => {
+      languageToggle.setAttribute('aria-expanded', String(isOpen));
+      languageOptionsPanel.hidden = !isOpen;
+      if (isOpen && focusTarget) focusTarget.focus();
+    };
+
+    languageToggle.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setLanguageMenuOpen(languageOptionsPanel.hidden);
+    });
+
+    languageToggle.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const selectedIndex = Math.max(0, languageOptions.findIndex((option) => option.getAttribute('aria-checked') === 'true'));
+      const targetIndex = event.key === 'ArrowDown'
+        ? selectedIndex
+        : (selectedIndex - 1 + languageOptions.length) % languageOptions.length;
+      setLanguageMenuOpen(true, languageOptions[targetIndex]);
+    });
+
+    languageOptions.forEach((option) => {
+      option.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setLanguageMenuOpen(false);
+        if (option.getAttribute('aria-checked') === 'true') {
+          event.preventDefault();
+          languageToggle.focus();
+        }
+      });
+    });
+
+    languageOptionsPanel.addEventListener('keydown', (event) => {
+      const currentIndex = languageOptions.indexOf(document.activeElement);
+      let nextIndex;
+
+      if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % languageOptions.length;
+      if (event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + languageOptions.length) % languageOptions.length;
+      if (event.key === 'Home') nextIndex = 0;
+      if (event.key === 'End') nextIndex = languageOptions.length - 1;
+
+      if (nextIndex === undefined) return;
+      event.preventDefault();
+      languageOptions[nextIndex].focus();
+    });
+
+    languagePicker.addEventListener('focusout', () => {
+      requestAnimationFrame(() => {
+        if (!languagePicker.contains(document.activeElement)) setLanguageMenuOpen(false);
+      });
+    });
+
+    document.addEventListener('click', (event) => {
+      if (!languagePicker.contains(event.target)) setLanguageMenuOpen(false);
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || languageOptionsPanel.hidden) return;
+      setLanguageMenuOpen(false);
+      languageToggle.focus();
+    });
+  }
+</script>
