@@ -39,6 +39,10 @@ const {
 
 const canonicalUrl = absoluteUrl(path);
 const imageUrl = absoluteUrl(image);
+const analyticsHostUrl = String(process.env.VITE_UMAMI_HOST_URL ?? '')
+  .trim()
+  .replace(/\/+$/, '');
+const analyticsWebsiteId = String(process.env.VITE_UMAMI_WEBSITE_ID ?? '').trim();
 const structuredDataJson = structuredData
   ? JSON.stringify(structuredData, null, 2).replaceAll('<', '\\u003c')
   : undefined;
@@ -79,13 +83,17 @@ const structuredDataJson = structuredData
       <script type="application/ld+json" set:html={structuredDataJson}></script>
     )}
 
+    {analyticsHostUrl && analyticsWebsiteId && (
+      <script
+        defer
+        src={`${analyticsHostUrl}/script.js`}
+        data-website-id={analyticsWebsiteId}
+      ></script>
+    )}
+
     <title>{title}</title>
   </head>
   <body>
     <slot />
-    <script>
-      import { initAnalytics } from '../analytics.js';
-      initAnalytics();
-    </script>
   </body>
 </html>
