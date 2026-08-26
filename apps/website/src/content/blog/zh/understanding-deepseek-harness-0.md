@@ -9,6 +9,16 @@ author: Harold
 draft: false
 ---
 
+要理解一个东西，最好的办法就是带着疑问去探索，然后用自己的语言讲出来。
+
+最近因为做[Local DSH](https://localdsh.com)，研究了一下Deepseek Harness的设计，发现相当精妙呀。它通过一个技术方案，把人和人之间的合作解耦了。解耦就能带来专注，每个部分都可以由不同的人深入去研究、设计和评估。
+
+比那种纯堆人力的老登管理高了不知道多少倍。
+
+很多细节，甚至是CodeX、Claude Code都没有注意到的，CodeX前段时间不是闹出狂写数据，把用户的SSD写废了的情况吗？看了DSH的Session持久化机制，数据竟然是压缩后再append写入的。合并后的消息还存了索引点，非常精密。
+
+下面就是我对DSH的17个问题。最初是跟着我的疑问，在[Local DSH](https://localdsh.com)上用跑在Mac本地的Qwen3.5-9B的模型探索出来的，探索的过程中，我深深地感受到，这个本地的模型+DSH已经能给我带来非常多的惊喜。
+
 ## 0x00 概况
 
 <details class="article-question">
