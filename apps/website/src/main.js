@@ -2,6 +2,7 @@ import { localeFromPath, translations } from './locales.js';
 import { initShaderBackground } from './shader-background.js';
 
 const descriptionMeta = document.querySelector('meta[name="description"]');
+const keywordsMeta = document.querySelector('meta[name="keywords"]');
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const disclaimer = document.querySelector('.disclaimer');
 const disclaimerTrigger = document.querySelector('#disclaimer-trigger');
@@ -16,6 +17,7 @@ function applyLocale(nextLocale) {
   document.documentElement.lang = copy.lang;
   document.title = copy.title;
   descriptionMeta.setAttribute('content', copy.descriptionMeta);
+  keywordsMeta?.setAttribute('content', copy.keywords.join(', '));
 
   document.querySelectorAll('[data-i18n]').forEach((element) => {
     const key = element.dataset.i18n;

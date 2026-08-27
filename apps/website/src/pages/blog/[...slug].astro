@@ -19,6 +19,16 @@ const path = postPath(post);
 const title = `${post.data.title} — Local DSH Blog`;
 const publishedIso = post.data.pubDate.toISOString();
 const modifiedIso = (post.data.updatedDate ?? post.data.pubDate).toISOString();
+const keywords = [
+  'Local DSH',
+  'DeepSeek Harness',
+  'AI Agent',
+  '桌面客户端',
+  'Desktop',
+  'macOS',
+  'MacOS',
+  ...post.data.tags,
+];
 const structuredData = {
   '@context': 'https://schema.org',
   '@type': 'BlogPosting',
@@ -44,6 +54,7 @@ const structuredData = {
 <SiteLayout
   title={title}
   description={post.data.description}
+  keywords={keywords}
   path={path}
   theme="light"
   type="article"

@@ -14,6 +14,17 @@ const renderedPosts = await Promise.all(posts.map(async (post) => {
 
 const title = 'Blog — Local DSH';
 const description = 'Local DSH 项目动态、使用指南、本地模型选择与端侧 AI Agent 实践。';
+const keywords = [
+  'Local DSH Blog',
+  'DeepSeek Harness',
+  'AI Agent',
+  '技术博客',
+  '本地大模型',
+  '桌面客户端',
+  'Desktop',
+  'macOS',
+  'MacOS',
+];
 const structuredData = {
   '@context': 'https://schema.org',
   '@type': 'Blog',
@@ -42,6 +53,7 @@ const structuredData = {
 <SiteLayout
   title={title}
   description={description}
+  keywords={keywords}
   path="/blog/"
   theme="light"
   structuredData={structuredData}
