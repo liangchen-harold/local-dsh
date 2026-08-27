@@ -100,9 +100,6 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         .runtime
         .lock()
         .expect("runtime state poisoned") = Some(runtime.clone());
-    if let Err(error) = crate::models::ensure_preferred_llama(app) {
-        crate::models::publish_startup_failure(app, error.to_string());
-    }
     ensure_desktop_profile(&runtime)?;
     set_status(app, DshStatus::new("starting", None));
 

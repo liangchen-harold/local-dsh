@@ -3,13 +3,33 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import { settingsNamespace } from '@deepseek-ai/dsh-settings'
+import { settingsNamespace, type SettingsScope } from '@deepseek-ai/dsh-settings'
+import z from '@deepseek-ai/schemastery'
 
 const API_ROOT = '/api/local-models'
 const PROVIDER_ID = 'local-llama'
 const LOCAL_API_KEY_ENV = 'LOCAL_DSH_LLAMA_API_KEY'
 const LLM_SETTINGS = settingsNamespace('llm-pi-ai')
+const LOCAL_DSH_SETTINGS = settingsNamespace('local-dsh')
+const ONBOARDING_VERSION = 1
 const MAX_BODY_BYTES = 64 * 1024
+const MODEL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/
+
+interface LocalDshSettings {
+  onboardingVersion: number
+  localInference: {
+    enabled: boolean
+    modelId?: string
+  }
+}
+
+const LocalDshSettingsSchema: z<LocalDshSettings> = z.object({
+  onboardingVersion: z.number().step(1).min(0).default(0),
+  localInference: z.object({
+    enabled: z.boolean().default(false),
+    modelId: z.string().pattern(MODEL_ID_PATTERN),
+  }),
+})
 
 interface LlamaStatus {
   state: string
@@ -26,8 +46,20 @@ interface BridgeReply {
   body: string
 }
 
+class ControlError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message)
+  }
+}
+
+interface BridgeModelStatus {
+  id: string
+  installed: boolean
+  downloading: boolean
+}
+
 interface BridgeState {
-  models: unknown[]
+  models: BridgeModelStatus[]
   hardware: {
     platform: string
     backend?: string
@@ -36,6 +68,7 @@ interface BridgeState {
     recommendedModelId?: string
   }
   llama: LlamaStatus
+  legacySelectedModelId?: string
   versions: {
     localDsh: string
     dsh: string
@@ -76,10 +109,22 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 
 function modelIdFrom(body: Record<string, unknown>): string {
   const value = body.modelId
-  if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,127}$/.test(value)) {
+  if (typeof value !== 'string' || !MODEL_ID_PATTERN.test(value)) {
     throw new Error('modelId is invalid')
   }
   return value
+}
+
+function enabledFrom(body: Record<string, unknown>): boolean {
+  if (typeof body.enabled !== 'boolean') throw new Error('enabled must be a boolean')
+  return body.enabled
+}
+
+function setupModeFrom(body: Record<string, unknown>): 'local' | 'external' {
+  if (body.mode !== 'local' && body.mode !== 'external') {
+    throw new Error('mode must be local or external')
+  }
+  return body.mode
 }
 
 function bridgeConfig(): { url: string; token: string } {
@@ -112,9 +157,20 @@ function forward(res: ServerResponse, reply: BridgeReply): void {
   res.end(reply.body)
 }
 
+function bridgeState(reply: BridgeReply): BridgeState {
+  if (reply.status < 200 || reply.status >= 300) {
+    throw new Error(`Local DSH control bridge returned HTTP ${reply.status}`)
+  }
+  return JSON.parse(reply.body) as BridgeState
+}
+
 function readyStatus(reply: BridgeReply): LlamaStatus {
   if (reply.status < 200 || reply.status >= 300) {
-    throw new Error(`Local DSH Service failed to start: HTTP ${reply.status}`)
+    const value = JSON.parse(reply.body) as { error?: string; code?: string }
+    throw new ControlError(
+      value.error ?? `Local DSH Service failed to start: HTTP ${reply.status}`,
+      value.code,
+    )
   }
   const status = JSON.parse(reply.body) as LlamaStatus
   if (
@@ -157,44 +213,175 @@ async function activateModel(ctx: Context, status: LlamaStatus): Promise<void> {
     }],
   }
   const settings = ctx.settings.get(LLM_SETTINGS) as { providers?: Record<string, unknown> } | undefined
-  if (JSON.stringify(settings?.providers?.[PROVIDER_ID]) !== JSON.stringify(provider)) {
-    const probe = await fetch(`${endpoint}/v1/models`, {
-      headers: { authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(5_000),
-    })
-    if (!probe.ok) {
-      throw new Error(`Local DSH Service credential verification failed: HTTP ${probe.status}`)
-    }
-    await ctx.settings.mutate(LLM_SETTINGS, [{
-      op: 'set',
-      path: ['providers', PROVIDER_ID],
-      value: provider,
-    }])
+  if (JSON.stringify(settings?.providers?.[PROVIDER_ID]) === JSON.stringify(provider)) return
+
+  const probe = await fetch(`${endpoint}/v1/models`, {
+    headers: { authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(5_000),
+  })
+  if (!probe.ok) {
+    throw new Error(`Local DSH Service credential verification failed: HTTP ${probe.status}`)
   }
-  const selection = ctx.agentDefaultModel.currentSelection()
-  if (selection.provider !== PROVIDER_ID || selection.model !== model) {
-    await ctx.agentDefaultModel.saveSelection({ provider: PROVIDER_ID, model })
+  await ctx.settings.mutate(LLM_SETTINGS, [{
+    op: 'set',
+    path: ['providers', PROVIDER_ID],
+    value: provider,
+  }])
+}
+
+async function deactivateModel(ctx: Context): Promise<void> {
+  const settings = ctx.settings.get(LLM_SETTINGS) as { providers?: Record<string, unknown> } | undefined
+  if (settings?.providers?.[PROVIDER_ID] === undefined) return
+  await ctx.settings.mutate(LLM_SETTINGS, [{
+    op: 'unset',
+    path: ['providers', PROVIDER_ID],
+  }])
+}
+
+async function reconcileInference(
+  ctx: Context,
+  localSettings: SettingsScope<LocalDshSettings>,
+): Promise<void> {
+  const state = bridgeState(await callBridge('/v1/state', 'GET'))
+  const inference = localSettings.get().localInference
+  const selected = inference.modelId === undefined
+    ? undefined
+    : state.models.find((model) => model.id === inference.modelId)
+
+  if (!inference.enabled || selected?.installed !== true) {
+    if (state.llama.state !== 'stopped') await callBridge('/v1/llama/stop', 'POST')
+    await deactivateModel(ctx)
+    return
+  }
+
+  try {
+    const status = readyStatus(await callBridge('/v1/llama/ensure', 'POST', {
+      modelId: selected.id,
+    }))
+    const current = localSettings.get().localInference
+    if (!current.enabled || current.modelId !== selected.id) {
+      await callBridge('/v1/llama/stop', 'POST')
+      await deactivateModel(ctx)
+      return
+    }
+    await activateModel(ctx, status)
+    if (localSettings.get().onboardingVersion < ONBOARDING_VERSION) {
+      await ctx.agentDefaultModel.saveSelection({
+        provider: PROVIDER_ID,
+        model: status.modelAlias as string,
+      })
+      await localSettings.update({ onboardingVersion: ONBOARDING_VERSION })
+    }
+  } catch (error) {
+    await deactivateModel(ctx)
+    throw error
   }
 }
 
-async function synchronizeState(ctx: Context, reply: BridgeReply): Promise<BridgeReply> {
+async function synchronizeState(
+  ctx: Context,
+  localSettings: SettingsScope<LocalDshSettings>,
+  reply: BridgeReply,
+): Promise<BridgeReply> {
   if (reply.status < 200 || reply.status >= 300) return reply
-  const state = JSON.parse(reply.body) as BridgeState
+  const state = bridgeState(reply)
+  const config = localSettings.get()
   let providerReady = false
-  if (state.llama.state === 'ready') {
+  if (
+    config.localInference.enabled &&
+    state.llama.state === 'ready' &&
+    state.llama.modelId === config.localInference.modelId
+  ) {
     await activateModel(ctx, readyStatus({ status: 200, body: JSON.stringify(state.llama) }))
     providerReady = true
   }
+  const { legacySelectedModelId: _legacySelectedModelId, ...publicState } = state
   return {
     status: reply.status,
-    body: JSON.stringify({ ...state, providerReady }),
+    body: JSON.stringify({
+      ...publicState,
+      onboardingVersion: config.onboardingVersion,
+      localInference: config.localInference,
+      providerReady,
+    }),
   }
 }
 
-async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function migrateLegacySettings(
+  ctx: Context,
+  localSettings: SettingsScope<LocalDshSettings>,
+): Promise<void> {
+  const state = bridgeState(await callBridge('/v1/state', 'GET'))
+  const legacyModelId = state.legacySelectedModelId
+  if (
+    legacyModelId === undefined ||
+    !state.models.some((model) => model.id === legacyModelId && model.installed)
+  ) return
+
+  const descriptor = ctx.settings.describe().find((entry) => entry.ns === LOCAL_DSH_SETTINGS)
+  const user = descriptor?.user as { localInference?: Record<string, unknown> } | undefined
+  const userInference = user?.localInference
+  if (
+    userInference !== undefined &&
+    (Object.hasOwn(userInference, 'enabled') || Object.hasOwn(userInference, 'modelId'))
+  ) return
+
+  await localSettings.update({
+    onboardingVersion: ONBOARDING_VERSION,
+    localInference: { enabled: true, modelId: legacyModelId },
+  })
+}
+
+async function repairPendingRecommendedSelection(
+  localSettings: SettingsScope<LocalDshSettings>,
+): Promise<void> {
+  const config = localSettings.get()
+  if (
+    config.onboardingVersion >= ONBOARDING_VERSION ||
+    !config.localInference.enabled ||
+    config.localInference.modelId === undefined
+  ) return
+
+  const state = bridgeState(await callBridge('/v1/state', 'GET'))
+  const selected = state.models.find((model) => model.id === config.localInference.modelId)
+  const installed = state.models.filter((model) => model.installed)
+  if (
+    config.localInference.modelId === state.hardware.recommendedModelId &&
+    selected?.installed !== true &&
+    installed.length === 1
+  ) {
+    await localSettings.update({ localInference: { modelId: installed[0].id } })
+  }
+}
+
+type Reconcile = () => Promise<void>
+type WatchDownload = (modelId: string) => void
+
+async function stateReply(
+  ctx: Context,
+  localSettings: SettingsScope<LocalDshSettings>,
+): Promise<BridgeReply> {
+  return synchronizeState(ctx, localSettings, await callBridge('/v1/state', 'GET'))
+}
+
+async function makeRunningModelDefault(ctx: Context, reply: BridgeReply): Promise<void> {
+  const state = JSON.parse(reply.body) as { providerReady?: boolean; llama?: LlamaStatus }
+  const model = state.llama?.modelAlias
+  if (state.providerReady !== true || model === undefined) return
+  await ctx.agentDefaultModel.saveSelection({ provider: PROVIDER_ID, model })
+}
+
+async function handle(
+  ctx: Context,
+  localSettings: SettingsScope<LocalDshSettings>,
+  reconcile: Reconcile,
+  watchDownload: WatchDownload,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://local-dsh.invalid')
   if (req.method === 'GET' && url.pathname === `${API_ROOT}/state`) {
-    forward(res, await synchronizeState(ctx, await callBridge('/v1/state', 'GET')))
+    forward(res, await stateReply(ctx, localSettings))
     return
   }
 
@@ -204,9 +391,67 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   }
 
   const body = await readJson(req)
+  if (url.pathname === `${API_ROOT}/inference`) {
+    const enabled = enabledFrom(body)
+    await localSettings.update({
+      localInference: { enabled },
+    })
+    if (!enabled) {
+      void reconcile().catch((error: unknown) => { ctx.logger.error(error) })
+      forward(res, await stateReply(ctx, localSettings))
+      return
+    }
+    await reconcile()
+    forward(res, await stateReply(ctx, localSettings))
+    return
+  }
+  if (url.pathname === `${API_ROOT}/selection`) {
+    const modelId = modelIdFrom(body)
+    await localSettings.update({ localInference: { modelId } })
+    await reconcile()
+    forward(res, await stateReply(ctx, localSettings))
+    return
+  }
+  if (url.pathname === `${API_ROOT}/setup`) {
+    const mode = setupModeFrom(body)
+    if (mode === 'external') {
+      await localSettings.update({
+        onboardingVersion: ONBOARDING_VERSION,
+        localInference: { enabled: false },
+      })
+      void reconcile().catch((error: unknown) => { ctx.logger.error(error) })
+      forward(res, await stateReply(ctx, localSettings))
+      return
+    }
+
+    await localSettings.update({
+      localInference: {
+        enabled: true,
+      },
+    })
+    void reconcile().catch((error: unknown) => { ctx.logger.error(error) })
+    const reply = await stateReply(ctx, localSettings)
+    forward(res, reply)
+    return
+  }
+
   const modelId = modelIdFrom(body)
   if (url.pathname === `${API_ROOT}/download`) {
-    forward(res, await callBridge('/v1/models/download', 'POST', { modelId }))
+    const reply = await callBridge('/v1/models/download', 'POST', { modelId })
+    if (reply.status >= 200 && reply.status < 300) {
+      const config = localSettings.get()
+      const state = bridgeState(await callBridge('/v1/state', 'GET'))
+      const selected = state.models.find((model) => model.id === config.localInference.modelId)
+      if (
+        config.localInference.enabled &&
+        (config.localInference.modelId === undefined ||
+          (config.onboardingVersion < ONBOARDING_VERSION && selected?.installed !== true))
+      ) {
+        await localSettings.update({ localInference: { modelId } })
+      }
+      watchDownload(modelId)
+    }
+    forward(res, reply)
     return
   }
   if (url.pathname === `${API_ROOT}/download/cancel`) {
@@ -214,9 +459,10 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
     return
   }
   if (url.pathname === `${API_ROOT}/llama/ensure`) {
-    const reply = await callBridge('/v1/llama/ensure', 'POST', { modelId })
-    const status = readyStatus(reply)
-    await activateModel(ctx, status)
+    await localSettings.update({ localInference: { enabled: true, modelId } })
+    await reconcile()
+    const reply = await stateReply(ctx, localSettings)
+    await makeRunningModelDefault(ctx, reply)
     forward(res, reply)
     return
   }
@@ -225,19 +471,69 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
 
 export function apply(ctx: Context): void {
   bridgeConfig()
-  void callBridge('/v1/state', 'GET')
-    .then((reply) => synchronizeState(ctx, reply))
-    .catch((error: unknown) => { ctx.logger.error(error) })
+  const localSettings = ctx.settings.register(LOCAL_DSH_SETTINGS, LocalDshSettingsSchema)
+  let reconcileTail: Promise<void> = Promise.resolve()
+  const reconcile = (): Promise<void> => {
+    const next = reconcileTail.then(() => reconcileInference(ctx, localSettings))
+    reconcileTail = next.catch(() => {})
+    return next
+  }
+  const logFailure = (error: unknown): void => {
+    ctx.logger.error(error)
+  }
+  const downloadWatches = new Map<string, AbortController>()
+  const watchDownload: WatchDownload = (modelId) => {
+    if (downloadWatches.has(modelId)) return
+    const controller = new AbortController()
+    downloadWatches.set(modelId, controller)
+    void (async () => {
+      while (!controller.signal.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        if (controller.signal.aborted) return
+        const config = localSettings.get().localInference
+        if (!config.enabled || config.modelId !== modelId) return
+        const state = bridgeState(await callBridge('/v1/state', 'GET'))
+        const model = state.models.find((candidate) => candidate.id === modelId)
+        if (model?.installed === true) {
+          await reconcile()
+          return
+        }
+        if (model?.downloading !== true) return
+      }
+    })().catch(logFailure).finally(() => {
+      downloadWatches.delete(modelId)
+    })
+  }
+
+  ctx.effect(() => () => {
+    for (const controller of downloadWatches.values()) controller.abort()
+    downloadWatches.clear()
+  }, 'local-dsh-models: stop download reconciliation')
+
+  ctx.effect(() => localSettings.watch(() => {
+    void reconcile().catch(logFailure)
+  }), 'local-dsh-models: reconcile settings changes')
+
+  void migrateLegacySettings(ctx, localSettings)
+    .then(() => repairPendingRecommendedSelection(localSettings))
+    .then(reconcile)
+    .catch(logFailure)
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: API_ROOT,
     handler: async (req, res) => {
       try {
-        await handle(ctx, req, res)
+        await handle(ctx, localSettings, reconcile, watchDownload, req, res)
       } catch (error) {
         ctx.logger.error(error)
         if (!res.headersSent) {
-          json(res, 500, { error: error instanceof Error ? error.message : String(error) })
+          json(res, 500, {
+            error: error instanceof Error ? error.message : String(error),
+            ...(error instanceof ControlError && error.code !== undefined
+              ? { code: error.code }
+              : {}),
+          })
         } else if (!res.writableEnded) {
           res.end()
         }

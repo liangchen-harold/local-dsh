@@ -4,6 +4,8 @@ use std::{io, path::Path};
 pub enum AppError {
     #[error("{0}")]
     Message(String),
+    #[error("另一个 llama-server 正在运行，请关闭后再试。")]
+    LlamaOwnerConflict,
     #[error("{action} ({path}): {source}")]
     Io {
         action: &'static str,

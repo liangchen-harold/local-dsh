@@ -1,7 +1,7 @@
 # 本地模型 DSH 插件
 
 > 状态：已实现
-> 更新时间：2026-08-22
+> 更新时间：2026-08-27
 
 本地模型能力以一个双面 DSH 插件 `@local-dsh/local-dsh` 接入，源码位于
 `packages/local-dsh`。它与桌面壳放在同一个 pnpm workspace 中发布，不拆成第二个仓库，
@@ -19,7 +19,8 @@ DSH React Client
                       └─ llama-server 进程与健康检查
 ```
 
-- Client 插件注册 DSH `settings.section`，显示模型下载与 SHA-256 校验进度，以及当前使用状态。
+- Client 插件注册 DSH `settings.onboarding` 和 `settings.section`，提供首次运行选择、服务开关、运行
+  模型选择、下载与 SHA-256 校验进度，以及当前使用状态。
 - Host 插件只开放固定的 model ID 操作，把同源请求转给桌面壳的 loopback 控制桥。
 - Rust 是本机能力的唯一所有者；浏览器不能传入下载 URL、目标路径、可执行文件或任意参数。
 - 控制桥和 llama.cpp 每次应用启动分别使用随机端口和独立的 256-bit token。地址与 token 只注入
@@ -42,7 +43,21 @@ bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子
 `node_modules`。这是 Node ESM 的正常包解析结构，Windows 不需要创建符号链接，也不会把整棵 DSH
 依赖复制到 profile。
 
-配置、凭据、会话和模型仍全部使用标准 DSH Home。桌面应用不设置私有 `DSH_HOME`。
+配置、凭据、会话和模型仍全部使用标准 DSH Home。桌面应用不设置私有 `DSH_HOME`。Local DSH
+通过 DSH Settings 服务在 `${DSH_HOME:-~/.dsh}/settings.yaml` 中维护独立命名空间：
+
+```yaml
+local-dsh:
+  onboardingVersion: 1
+  localInference:
+    enabled: true
+    modelId: qwen3.5-9b-q4-k-m
+```
+
+`enabled` 只表示是否运行本机 llama.cpp，`modelId` 只表示它应使用哪个已安装模型；二者与 DSH
+的新会话默认 Provider/Model 相互独立。模型资产仍在 `models/`，API Key 等秘密仍由 DSH Credentials
+管理，不写进本节。升级时若检测到旧版 `models/local-dsh-selection.json` 且用户尚未保存新设置，插件
+会迁移一次以保持原来的本地模型行为，之后不再读取它作为运行依据。
 
 ## API
 
@@ -50,15 +65,28 @@ bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
-| GET | `/api/local-models/state` | 返回 catalog、安装/下载进度和 llama.cpp 状态 |
+| GET | `/api/local-models/state` | 返回 catalog、安装/下载进度、Local DSH 设置和 llama.cpp 状态 |
+| POST | `/api/local-models/setup` | 保存首次运行的本地或外部模型选择 |
+| POST | `/api/local-models/inference` | 开启或关闭本地推理；关闭时立即停止 llama.cpp |
+| POST | `/api/local-models/selection` | 保存明确选择的 llama.cpp 运行模型，不从其他已安装模型回退 |
 | POST | `/api/local-models/download` | 按固定 model ID 开始或续传下载 |
 | POST | `/api/local-models/download/cancel` | 取消指定下载 |
-| POST | `/api/local-models/llama/ensure` | 确保指定 model ID 正在运行；相同模型复用，不同模型自动切换 |
+| POST | `/api/local-models/llama/ensure` | 兼容旧客户端：启用本地推理并运行指定模型 |
 
-启动成功后，Host 插件把 loopback endpoint 和内部 `LOCAL_DSH_LLAMA_API_KEY` 凭据引用写入 DSH
-`llm-pi-ai` 的 `local-llama` provider，并通过 `agentDefaultModel` 保存选中的 alias。对应的随机值只在
-本轮进程环境中存在，同时通过 llama.cpp 标准的 `LLAMA_API_KEY` 环境变量启用认证；安装记录只描述
-GGUF 文件，不承担 provider 配置职责。
+首次向导先让用户明确选择本地模型或外部模型。选择外部模型会保持本地服务关闭并继续 DSH 自己的
+Provider 向导；选择本地模型则在同一个首次向导中完成模型选择、下载和启动，只有 Provider 真正注册
+成功后才完成。中途退出时不保存“续办页面”等额外状态，下次仍运行同一套首次向导。首次本地设置
+完成时，插件通过 `agentDefaultModel` 把它设为新会话默认模型；之后仅切换服务开关不会改动用户的
+DSH 默认模型。
+
+选择“本地模型”本身不会用硬件推荐值预填运行 model ID。首次设置尚无运行模型时，用户点击下载的
+模型同时成为明确选择；下载器只负责安装，完成后由 Host 插件重新核对开关与 model ID，再启动服务
+并注册 Provider。这样推荐标签只提供建议，不会把用户下载的 2B 模型悄悄替换成推荐的 27B 模型。
+
+服务启动成功后，Host 插件把 loopback endpoint 和内部 `LOCAL_DSH_LLAMA_API_KEY` 凭据引用写入 DSH
+`llm-pi-ai` 的 `local-llama` provider；关闭服务时移除该动态 Provider。对应的随机值只在本轮进程环境
+中存在，同时通过 llama.cpp 标准的 `LLAMA_API_KEY` 环境变量启用认证；安装记录只描述 GGUF 文件，
+不承担 provider 配置职责。
 
 当前 DSH 客户端没有图片输入链路，Provider 只声明 `text` 输入。模型目录不下载 mmproj，Rust Host
 也不向 llama.cpp 传入多模态 projector；以后启用视觉能力时需要三层同时恢复，不能只改 Provider 文案。

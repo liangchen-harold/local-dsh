@@ -41,6 +41,7 @@ struct ControlState {
     models: Vec<models::ModelStatus>,
     hardware: models::HardwareRecommendation,
     llama: models::LlamaStatus,
+    legacy_selected_model_id: Option<String>,
     versions: ControlVersions,
 }
 
@@ -141,11 +142,17 @@ fn handle(app: &AppHandle, mut request: Request, token: &str) {
     let result = dispatch(app, &mut request, &method, &path);
     match result {
         Ok((status, value)) => respond_json(request, status, &value),
-        Err(error) => respond_json(
-            request,
-            400,
-            &serde_json::json!({ "error": error.to_string() }),
-        ),
+        Err(error) => {
+            let code = match &error {
+                AppError::LlamaOwnerConflict => Some("llama_owner_conflict"),
+                _ => None,
+            };
+            respond_json(
+                request,
+                400,
+                &serde_json::json!({ "error": error.to_string(), "code": code }),
+            )
+        }
     }
 }
 
@@ -169,6 +176,7 @@ fn dispatch(
                 models: catalog.models,
                 hardware: catalog.hardware,
                 llama: models::llama_status(app),
+                legacy_selected_model_id: models::legacy_selected_model_id(),
                 versions: ControlVersions {
                     local_dsh: crate::runtime::APP_BUILD_VERSION,
                     dsh: runtime.manifest.versions.dsh,
@@ -195,6 +203,10 @@ fn dispatch(
                 200,
                 serde_json::to_value(models::ensure_llama(app, &body.model_id)?)?,
             ))
+        }
+        ("POST", "/v1/llama/stop") => {
+            models::shutdown_llama(app);
+            Ok((200, serde_json::to_value(models::llama_status(app))?))
         }
         _ => Ok((404, serde_json::json!({ "error": "not found" }))),
     }

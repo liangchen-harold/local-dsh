@@ -25,7 +25,7 @@ Local DSH 将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness
 ## 主要特性
 
 - 可以纯本地运行，集成端侧推理加速。
-- 直接在 DSH 设置界面下载和切换模型。
+- 首次设置可选择本地或外部模型，并可在 DSH 设置中独立控制本地推理服务、下载和选择模型。
 - Hugging Face 不可用或速度过慢时自动切换至 ModelScope。
 - 模型、会话与推理数据保存在本机标准 DSH Home 中。
 - 使用原版 DSH 和插件生态。

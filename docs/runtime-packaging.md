@@ -640,13 +640,21 @@ Rust Host 根据 catalog 内的平台、后端和容量矩阵选择模型专属�
 5. 唯一运行操作为幂等的 `ensure(model_id)`：相同模型直接复用，不同模型才停止旧服务并切换；
 6. Host 启动时使用有界等待的 OS 文件锁和 PID 租约清理旧实例；PID 已消失或身份不匹配时立即删除陈旧租约；
 7. 进程异常退出后更新状态并保留日志；
-8. 桌面应用退出时无条件清理它创建的 `llama-server` 进程树，用户界面不提供手动停止。
+8. 桌面启动不获取 llama.cpp 所有权；只有本地推理开启并准备启动明确选择的模型时才初始化进程监督器、检查租约；
+9. 本地推理开关关闭时立即停止服务，即使模型已下载且已保存 model ID 也不得启动；
+10. 桌面应用退出时无条件清理它创建的 `llama-server` 进程树。
 
 ### 12.5 与 DSH 的配置边界
 
-桌面端不另建一份“当前模型服务配置”。启用本机模型时，`local-dsh` Host 插件通过 DSH
-Settings 服务写入 `llm-pi-ai.providers.local-llama`，并通过 `agentDefaultModel` 服务把它设为新会话
-默认模型。外部模型和本机模型继续由同一套 DSH 标准配置读取和展示。
+Local DSH 不创建产品私有配置文件，而是在 DSH Settings 的 `local-dsh.localInference` 命名空间保存
+本地服务开关和明确选择的运行 model ID。它与“模型是否已安装”以及 DSH 的“新会话默认模型”是三
+个不同状态：已安装或已选择都不能越过关闭的服务开关，服务开启但没有明确选择可用模型时也不能从
+其他已安装模型中自动回退。
+
+启用本机模型且服务就绪时，`local-dsh` Host 插件通过 DSH Settings 服务写入
+`llm-pi-ai.providers.local-llama`；关闭时移除这个动态 Provider。首次向导明确选择本地模型并完成
+启动后，才通过 `agentDefaultModel` 服务把它设为新会话默认模型。外部模型和本机模型继续由同一套
+DSH 标准配置读取和展示。
 
 模型安装记录只回答“本机有哪些 GGUF 文件可用”，不替代 DSH 的 provider、model、preset 或凭据
 配置。退出桌面端后 llama.cpp 不继续常驻，但标准 DSH Home 中的配置、会话和模型文件保留。
@@ -739,7 +747,7 @@ DSH Web UI 是本地代理控制面，能够驱动文件访问和命令执行，
 - 应用升级后新旧 runtime 不互相覆盖；
 - DSH 会话、设置和凭据在升级后保留；
 - 继承自定义 `DSH_HOME`，未设置时与命令行 DSH 共用标准 `~/.dsh`；
-- 模型断点续传、取消、哈希失败、原子安装和安装后 llama.cpp 启动均通过；
+- 模型断点续传、取消、哈希失败和原子安装均通过；只有服务开关开启且明确选择该模型时才启动 llama.cpp；
 - Windows 单 EXE、macOS 签名/公证产物和 Linux AppImage 分别进行安装后 smoke test。
 
 ## 17. 许可证与供应链

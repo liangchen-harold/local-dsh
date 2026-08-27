@@ -25,7 +25,7 @@ Local DSH brings the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-
 ## Highlights
 
 - Run fully locally with integrated on-device inference acceleration.
-- Download and switch models directly from the DSH settings interface.
+- Choose local or external models during first-run setup, then control local inference, downloads, and runtime model selection independently in DSH settings.
 - Fall back from Hugging Face to ModelScope when the primary download is unavailable or too slow.
 - Keep models, sessions, and inference data in the standard DSH home on your machine.
 - Use upstream DSH and its plugin ecosystem.

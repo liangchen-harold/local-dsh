@@ -34,5 +34,5 @@ export function apply(ctx: ClientContext): void {
     name: 'settings.onboarding',
     id: 'local-model-setup',
     order: -50,
-  }, LocalModelOnboarding))
+  }, (props) => <LocalModelOnboarding {...props} t={t} />))
 }

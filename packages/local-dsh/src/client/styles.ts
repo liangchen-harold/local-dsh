@@ -75,6 +75,9 @@ export const styles = String.raw`
 .localDshModels__cardHead {
   justify-content: space-between;
 }
+.localDshModels__cardHead > div {
+  min-width: 0;
+}
 .localDshModels h3,
 .localDshModels p {
   margin: 0;
@@ -142,6 +145,10 @@ export const styles = String.raw`
   background: var(--dsw-alias-state-success-tertiary);
   color: var(--dsw-alias-state-success-primary);
 }
+.localDshModels__badge--selected {
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-primary);
+}
 .localDshModels__hardwareWarning {
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
@@ -180,6 +187,49 @@ export const styles = String.raw`
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 2px;
 }
+.localDshModels__serviceStatus,
+.localDshModels__switchRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.localDshModels__serviceStatus {
+  justify-content: space-between;
+}
+.localDshModels__switchRow {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.localDshModels button.localDshModels__switch {
+  width: 38px;
+  min-width: 38px;
+  height: 22px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 11px;
+  padding: 2px;
+  position: relative;
+  background: var(--dsw-alias-border-l2);
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.localDshModels button.localDshModels__switch[aria-checked="true"] {
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-brand-primary);
+}
+.localDshModels__switch > span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: block;
+  background: var(--dsw-alias-label-primary-foreground);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .22);
+  transform: translateX(0);
+  transition: transform .16s ease;
+}
+.localDshModels__switch[aria-checked="true"] > span {
+  transform: translateX(16px);
+}
 .localDshModels__progress {
   flex: 1;
   height: 5px;
@@ -216,6 +266,175 @@ export const styles = String.raw`
   width: 34px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.localDshOnboarding {
+  width: min(680px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100vh - 32px);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 18px;
+  padding: 0;
+  overflow: auto;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 24px 72px rgba(0, 0, 0, .28);
+}
+.localDshOnboarding::backdrop {
+  background: rgba(0, 0, 0, .48);
+  backdrop-filter: blur(5px);
+}
+.localDshOnboarding__panel {
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.localDshOnboarding header,
+.localDshOnboarding__failure {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.localDshOnboarding p,
+.localDshOnboarding h2 {
+  margin: 0;
+}
+.localDshOnboarding__eyebrow {
+  color: var(--dsw-alias-brand-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.localDshOnboarding h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 30px;
+}
+.localDshOnboarding header > p:last-child,
+.localDshOnboarding__footnote {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.localDshOnboarding__choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.localDshOnboarding__localSetup {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.localDshOnboarding button.localDshOnboarding__back {
+  min-height: 34px;
+  align-self: flex-start;
+  border: 0;
+  border-radius: 17px;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.localDshOnboarding button.localDshOnboarding__back:hover {
+  color: var(--dsw-alias-label-primary);
+}
+.localDshOnboarding__choices button {
+  min-height: 176px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+.localDshOnboarding__choices button:hover:not(:disabled) {
+  border-color: var(--dsw-alias-brand-primary);
+}
+.localDshOnboarding__choices strong {
+  margin-top: auto;
+  color: var(--dsw-alias-brand-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.localDshOnboarding__choiceTitle {
+  color: var(--dsw-alias-label-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.localDshOnboarding button:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.localDshOnboarding button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.localDshOnboarding__failure {
+  align-items: stretch;
+}
+.localDshOnboarding__failure button {
+  min-height: 38px;
+  border-radius: 19px;
+  padding: 0 18px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.localDshOnboarding__failure button {
+  border: 0;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+.localDshOnboarding__error,
+.localDshOnboarding__failure {
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.localDshOnboarding__footnote {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  padding-top: 16px;
+}
+
+@media (max-width: 560px) {
+  .localDshOnboarding__panel {
+    padding: 22px;
+  }
+  .localDshOnboarding__choices {
+    grid-template-columns: 1fr;
+  }
+  .localDshOnboarding__choices button {
+    min-height: 148px;
+  }
+  .localDshModels__cardHead {
+    align-items: flex-start;
+  }
+  .localDshModels__serviceStatus {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .localDshModels button.localDshModels__switch,
+  .localDshModels__switch > span {
+    transition: none;
+  }
 }
 
 .localDshAbout {

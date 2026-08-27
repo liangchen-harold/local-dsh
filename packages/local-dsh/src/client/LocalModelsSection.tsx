@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { type DownloadProgress, type HardwareRecommendation, type LlamaStatus, type LocalModelState, type ModelStatus, request } from './api.ts'
+import { type DownloadProgress, type HardwareRecommendation, type LlamaStatus, type LocalModelState, type ModelStatus, request, RequestError } from './api.ts'
 import type { LocalDshLocaleKey, LocalDshTranslate } from './locale.ts'
 
-type ErrorKey = 'error.stateLoad' | 'error.download' | 'error.cancel' | 'error.switch'
+type ErrorKey = 'error.stateLoad' | 'error.download' | 'error.cancel' | 'error.select' | 'error.toggle' | 'error.llamaOwnerConflict'
 
 const MODEL_DESCRIPTION_KEYS: Readonly<Record<string, LocalDshLocaleKey>> = {
   'qwen3.5-2b-q4-k-m': 'model.qwen3.5-2b-q4-k-m.description',
@@ -36,6 +36,14 @@ function serviceText(status: LlamaStatus, t: LocalDshTranslate): string {
   if (status.state === 'starting') return t('service.starting', { model })
   if (status.state === 'failed') return t('service.failed')
   return t('service.stopped')
+}
+
+function inferenceText(state: LocalModelState, t: LocalDshTranslate): string {
+  if (!state.localInference.enabled) return t('service.disabled')
+  const selected = state.models.find((model) => model.id === state.localInference.modelId)
+  if (selected === undefined) return t('service.modelRequired')
+  if (!selected.installed) return t('service.modelNotInstalled', { model: selected.label })
+  return serviceText(state.llama, t)
 }
 
 function progressOf(value: number, total: number): number {
@@ -123,6 +131,7 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
   const [state, setState] = useState<LocalModelState | null>(null)
   const [pending, setPending] = useState<string | null>(null)
   const [error, setError] = useState<ErrorKey | null>(null)
+  const automaticStart = useRef<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -139,29 +148,72 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
     return () => window.clearInterval(timer)
   }, [load])
 
-  const act = useCallback(async (key: string, path: string, errorKey: ErrorKey, modelId?: string) => {
+  const act = useCallback(async (key: string, path: string, errorKey: ErrorKey, body: object = {}) => {
     setPending(key)
     setError(null)
     try {
-      await request(path, modelId === undefined ? {} : { modelId })
+      await request(path, body)
       await load()
-    } catch {
-      setError(errorKey)
+    } catch (error) {
+      setError(error instanceof RequestError && error.code === 'llama_owner_conflict'
+        ? 'error.llamaOwnerConflict'
+        : errorKey)
     } finally {
       setPending(null)
     }
   }, [load])
 
   const runningId = state?.llama.modelId
+  const selectedId = state?.localInference.modelId
+  const inferenceEnabled = state?.localInference.enabled ?? false
   const busy = useMemo(() => pending !== null || state?.llama.state === 'starting', [pending, state?.llama.state])
+
+  useEffect(() => {
+    if (state === null || !state.localInference.enabled) {
+      automaticStart.current = null
+      return
+    }
+    const selected = state.models.find((model) => model.id === state.localInference.modelId)
+    if (selected?.installed !== true) {
+      automaticStart.current = null
+      return
+    }
+    if (
+      pending !== null ||
+      state.llama.state !== 'stopped' ||
+      automaticStart.current === selected.id
+    ) return
+    automaticStart.current = selected.id
+    void act(`start:${selected.id}`, '/selection', 'error.select', { modelId: selected.id })
+  }, [act, pending, state])
 
   return <section className="localDshModels">
     <section className="localDshModels__service" aria-live="polite">
       <div className="localDshModels__cardHead">
-        <h3>{t('service.title')}</h3>
+        <div>
+          <h3>{t('service.title')}</h3>
+          <p className="localDshModels__muted" id="local-dsh-inference-description">{t('service.description')}</p>
+        </div>
+        <span className="localDshModels__switchRow">
+          <span>{inferenceEnabled ? t('service.enabled') : t('service.off')}</span>
+          <button
+            type="button"
+            className="localDshModels__switch"
+            role="switch"
+            aria-checked={inferenceEnabled}
+            aria-label={t('service.toggle')}
+            aria-describedby="local-dsh-inference-description"
+            disabled={state === null || pending !== null}
+            onClick={() => { void act('toggle', '/inference', 'error.toggle', { enabled: !inferenceEnabled }) }}
+          >
+            <span aria-hidden="true" />
+          </button>
+        </span>
+      </div>
+      <div className="localDshModels__serviceStatus">
+        <p className="localDshModels__meta">{state === null ? t('status.reading') : inferenceText(state, t)}</p>
         <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void load() }}>{t('refresh')}</button>
       </div>
-      <p className="localDshModels__meta">{state === null ? t('status.reading') : serviceText(state.llama, t)}</p>
     </section>
 
     {error !== null && <p className="localDshModels__error" role="alert">{t(error)}</p>}
@@ -170,12 +222,14 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
       {(state?.models ?? []).map((model) => {
         const isRunning = runningId === model.id && state?.llama.state === 'ready'
         const isStarting = runningId === model.id && state?.llama.state === 'starting'
+        const isSelected = selectedId === model.id
         const discouraged = model.hardwareStatus === 'discouraged'
         return <li className="localDshModels__card" data-hardware-status={model.hardwareStatus} key={model.id}>
           <div className="localDshModels__cardHead">
             <h3>{model.label}</h3>
             <span className="localDshModels__badges">
               {model.hardwareStatus === 'recommended' && <span className="localDshModels__badge localDshModels__badge--recommended">{t('badge.recommended')}</span>}
+              {isSelected && <span className="localDshModels__badge localDshModels__badge--selected">{t('badge.selected')}</span>}
               <span className="localDshModels__badge">{isRunning ? t('badge.inUse') : isStarting ? t('badge.starting') : model.installed ? t('badge.installed') : bytes(model.totalSize)}</span>
             </span>
           </div>
@@ -192,10 +246,10 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
           <div className="localDshModels__actions">
             <span className="localDshModels__meta" aria-live="polite">{progressText(model, t)}</span>
             {model.installed
-              ? <button disabled={busy || isRunning} onClick={() => { void act(`ensure:${model.id}`, '/llama/ensure', 'error.switch', model.id) }}>{isRunning ? t('badge.inUse') : isStarting ? t('badge.starting') : t('action.switch')}</button>
+              ? <button disabled={busy || isRunning || (isSelected && !inferenceEnabled)} onClick={() => { void act(`select:${model.id}`, '/selection', 'error.select', { modelId: model.id }) }}>{isRunning ? t('badge.inUse') : isStarting ? t('badge.starting') : isSelected && !inferenceEnabled ? t('badge.selected') : isSelected ? t('action.start') : t('action.select')}</button>
               : model.downloading
-                ? <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act(`cancel:${model.id}`, '/download/cancel', 'error.cancel', model.id) }}>{t('action.cancel')}</button>
-                : <button disabled={pending !== null || discouraged} onClick={() => { void act(`download:${model.id}`, '/download', 'error.download', model.id) }}>{t('action.download')}</button>}
+                ? <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void act(`cancel:${model.id}`, '/download/cancel', 'error.cancel', { modelId: model.id }) }}>{t('action.cancel')}</button>
+                : <button disabled={pending !== null || discouraged} onClick={() => { void act(`download:${model.id}`, '/download', 'error.download', { modelId: model.id }) }}>{t('action.download')}</button>}
           </div>
         </li>
       })}

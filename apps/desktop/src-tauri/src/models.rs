@@ -492,22 +492,6 @@ pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> 
                         message: None,
                     },
                 );
-                let llama_app = app.clone();
-                let llama_model_id = model.id.clone();
-                let llama_result =
-                    tokio::task::spawn_blocking(move || ensure_llama(&llama_app, &llama_model_id))
-                        .await;
-                match llama_result {
-                    Ok(Ok(_)) => {}
-                    Ok(Err(error)) => {
-                        publish_llama_failure(&app, Some(&model), error.to_string());
-                    }
-                    Err(error) => publish_llama_failure(
-                        &app,
-                        Some(&model),
-                        format!("等待 Local DSH 服务启动任务失败: {error}"),
-                    ),
-                }
             }
             Err(error) => finish_download_progress(
                 &app,
@@ -551,40 +535,14 @@ pub fn ensure_llama(app: &AppHandle, model_id: &str) -> AppResult<LlamaStatus> {
         .lock()
         .expect("llama lifecycle poisoned");
     initialize_llama_supervisor(app)?;
-    ensure_llama_inner(app, model_id, 0)
-}
-
-pub fn ensure_preferred_llama(app: &AppHandle) -> AppResult<Option<LlamaStatus>> {
-    let home = dsh_home()?;
-    let catalog = catalog()?;
-    let selected = read_model_selection(&home).and_then(|selection| {
-        catalog
-            .models
-            .iter()
-            .find(|model| model.id == selection.model_id && installation_valid(&home, model))
-    });
-    let model = selected.or_else(|| {
-        catalog
-            .models
-            .iter()
-            .find(|model| installation_valid(&home, model))
-    });
-    match model {
-        Some(model) => ensure_llama(app, &model.id).map(Some),
-        None => {
-            let state = app.state::<HostState>();
-            let _lifecycle = state
-                .llama_lifecycle
-                .lock()
-                .expect("llama lifecycle poisoned");
-            initialize_llama_supervisor(app)?;
-            Ok(None)
+    match ensure_llama_inner(app, model_id, 0) {
+        Ok(status) => Ok(status),
+        Err(error) => {
+            let model = find_model(model_id).ok();
+            publish_llama_failure(app, model.as_ref(), error.to_string());
+            Err(error)
         }
     }
-}
-
-pub fn publish_startup_failure(app: &AppHandle, message: String) {
-    publish_llama_failure(app, None, message);
 }
 
 pub fn shutdown_llama(app: &AppHandle) {
@@ -594,6 +552,10 @@ pub fn shutdown_llama(app: &AppHandle) {
         .lock()
         .expect("llama lifecycle poisoned");
     stop_llama_inner(app);
+    *state
+        .llama_lease_lock
+        .lock()
+        .expect("llama lease lock state poisoned") = None;
     let status = LlamaStatus::stopped();
     *state.llama_status.lock().expect("llama status poisoned") = status.clone();
     let _ = app.emit("llama-status", &status);
@@ -727,26 +689,8 @@ fn read_model_selection(home: &Path) -> Option<ModelSelection> {
     (selection.schema_version == 1).then_some(selection)
 }
 
-fn write_model_selection(home: &Path, model_id: &str) -> AppResult<()> {
-    let models = home.join("models");
-    fs::create_dir_all(&models)
-        .map_err(|error| AppError::io("create model selection directory", &models, error))?;
-    let path = selection_path(home);
-    let temporary = models.join(format!(".local-dsh-selection-{}.part", std::process::id()));
-    let selection = ModelSelection {
-        schema_version: 1,
-        model_id: model_id.to_owned(),
-    };
-    fs::write(&temporary, serde_json::to_vec_pretty(&selection)?)
-        .map_err(|error| AppError::io("write model selection", &temporary, error))?;
-    #[cfg(windows)]
-    if path.exists() {
-        fs::remove_file(&path)
-            .map_err(|error| AppError::io("replace model selection", &path, error))?;
-    }
-    fs::rename(&temporary, &path)
-        .map_err(|error| AppError::io("install model selection", &path, error))?;
-    Ok(())
+pub fn legacy_selected_model_id() -> Option<String> {
+    read_model_selection(&dsh_home().ok()?).map(|selection| selection.model_id)
 }
 
 fn installation_valid(home: &Path, model: &ModelDefinition) -> bool {
@@ -1385,7 +1329,6 @@ fn ensure_llama_inner(
             model.label
         )));
     }
-    write_model_selection(&home, &model.id)?;
     let state = app.state::<HostState>();
     let current_status = state
         .llama_status
@@ -1619,8 +1562,8 @@ fn publish_llama_failure(app: &AppHandle, model: Option<&ModelDefinition>, messa
 }
 
 fn stop_llama_inner(app: &AppHandle) {
-    if let Some(mut child) = app
-        .state::<HostState>()
+    let state = app.state::<HostState>();
+    if let Some(mut child) = state
         .llama_child
         .lock()
         .expect("llama child state poisoned")
@@ -1629,7 +1572,14 @@ fn stop_llama_inner(app: &AppHandle) {
         let _ = child.kill();
         let _ = child.wait();
     }
-    remove_llama_lease(app);
+    if state
+        .llama_lease_lock
+        .lock()
+        .expect("llama lease lock state poisoned")
+        .is_some()
+    {
+        remove_llama_lease(app);
+    }
 }
 
 fn initialize_llama_supervisor(app: &AppHandle) -> AppResult<()> {
@@ -1660,9 +1610,7 @@ fn initialize_llama_supervisor(app: &AppHandle) -> AppResult<()> {
                 thread::sleep(Duration::from_millis(50));
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                return Err(AppError::Message(
-                    "另一个 Local DSH 实例仍在管理 llama.cpp".into(),
-                ));
+                return Err(AppError::LlamaOwnerConflict);
             }
             Err(error) => {
                 return Err(AppError::io(
