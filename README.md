@@ -110,6 +110,7 @@ make build
 | 站点 | 链接 |
 | --- | --- |
 | DSH 插件站 | [dsh.fish](http://dsh.fish/) |
+| DSH Market | [dshmarket.com](https://dshmarket.com) |
 | LINUX DO 开源社区 | [linux.do](https://linux.do) |
 
 ## 许可证

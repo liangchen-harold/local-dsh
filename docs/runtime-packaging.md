@@ -284,9 +284,11 @@ Rust Host 从 manifest 取得相对入口，不在多个模块中重复硬编码
 第一版优先使用 `pnpm deploy` 或经过验证的 hoisted 安装生成可搬运依赖闭包，不直接复制根目录
 开发用 `node_modules`。
 
-pnpm 本身进入 payload 是为了保留 DSH 标准插件管理能力。随桌面端发布的受管插件先进入 runtime，
-启动时再复制到标准 profile 的 `node_modules`，让 Node ESM 按正常目录规则解析；复制内容很小，
-不会重复整棵 DSH 依赖。用户自行安装的插件仍由 DSH/pnpm 按标准 profile 和 store 规则管理。
+pnpm 本身进入 payload 是为了保留 DSH 标准插件管理能力。随桌面端发布的受管插件保留在 runtime；
+启动时在 `${DSH_HOME:-~/.dsh}/profiles/node_modules` 建立指向当前 runtime 的目录链接。该目录是 DSH
+profile 的父级 fallback，Node 会按正常的父目录查找规则解析内置包。内置插件不写入 profile 的
+`package.json.dependencies`，因此 pnpm 不会尝试从 registry 重新获取它们；profile 自身的
+`node_modules` 只由 pnpm 管理用户自行安装的插件。
 
 ## 8. Makefile 目标契约
 
@@ -407,14 +409,14 @@ tools + plugin + llama-stage -> runtime-stage -> runtime-check -> runtime-pack
 ### 8.11 `make dev`
 
 开发模式默认仍使用经过 staging 的 runtime，以尽早发现生产目录结构问题。启动完成后，根构建
-脚本持续监听本地模型插件的 `src/` 和 `scripts/`；标准 DSH profile 中该受管插件的 `lib/` 在 debug
-模式下临时链接到仓库生成目录。Host HMR 只观察这个位于 `node_modules` 之外的真实目录，浏览器
-bundle 则由 DSH 自带的 Client HMR 重载。因此日常修改插件不重新 staging/归档完整 runtime，也
-不重启 Tauri、DSH 或 llama.cpp。构建失败保留上一次成功的 bundle。
+脚本持续监听本地模型插件的 `src/` 和 `scripts/`；debug 模式下，profile fallback 中的整个受管插件
+目录临时链接到仓库目录。Host HMR 只观察这个位于 `node_modules` 之外的真实目录，浏览器 bundle
+则由 DSH 自带的 Client HMR 重载。因此日常修改插件不重新 staging/归档完整 runtime，也不重启
+Tauri、DSH 或 llama.cpp。构建失败保留上一次成功的 bundle。
 
-开发链接写入 `.local-dsh-dev` 标记；未设置开发环境的应用下次启动会从内置 runtime 恢复普通目录。
-Windows 开发机需要具备创建目录符号链接的权限。这里不能退化为只复制 bundle：DSH Host HMR 会
-主动排除 `node_modules` 模块，复制只能触发 Client HMR，不能可靠重载 Host。
+未设置开发环境的应用下次启动会将该链接恢复到内置 runtime。Windows 开发机需要具备创建目录
+符号链接的权限。这里不能退化为只复制 bundle：DSH Host HMR 会主动排除 `node_modules` 模块，复制
+只能触发 Client HMR，不能可靠重载 Host。
 
 该 watcher 和 HMR overlay 是项目级开发约定，实现在根 `Makefile` 与构建脚本中；`Makefile.local`
 只承担代理、镜像和目标平台等机器本地覆盖。release 不接受这条 debug overlay，仍必须包含内置

@@ -1,3 +1,5 @@
+import { readFile, rename, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -14,9 +16,14 @@ const LOCAL_DSH_SETTINGS = settingsNamespace('local-dsh')
 const ONBOARDING_VERSION = 1
 const MAX_BODY_BYTES = 64 * 1024
 const MODEL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/
+const MARKETPLACE_PATCH_START = '# Local DSH marketplace selection (managed)'
+const MARKETPLACE_PATCH_END = '# End Local DSH marketplace selection'
+
+type Marketplace = 'none' | 'dshmarket' | 'dsh-fish'
 
 interface LocalDshSettings {
   onboardingVersion: number
+  marketplace: Marketplace
   localInference: {
     enabled: boolean
     modelId?: string
@@ -25,6 +32,7 @@ interface LocalDshSettings {
 
 const LocalDshSettingsSchema: z<LocalDshSettings> = z.object({
   onboardingVersion: z.number().step(1).min(0).default(0),
+  marketplace: z.union(['none', 'dshmarket', 'dsh-fish']).default('none'),
   localInference: z.object({
     enabled: z.boolean().default(false),
     modelId: z.string().pattern(MODEL_ID_PATTERN),
@@ -125,6 +133,57 @@ function setupModeFrom(body: Record<string, unknown>): 'local' | 'external' {
     throw new Error('mode must be local or external')
   }
   return body.mode
+}
+
+function marketplaceFrom(body: Record<string, unknown>): Marketplace {
+  if (body.marketplace === 'none' || body.marketplace === 'dshmarket' || body.marketplace === 'dsh-fish') {
+    return body.marketplace
+  }
+  throw new Error('marketplace is invalid')
+}
+
+function marketplacePatch(marketplace: Marketplace): string {
+  const hubDisabled = marketplace !== 'dsh-fish'
+  const marketDisabled = marketplace !== 'dshmarket'
+  return `${MARKETPLACE_PATCH_START}\n- id: hub\n  disabled: ${hubDisabled}\n- id: dsh-market\n  disabled: ${marketDisabled}\n${MARKETPLACE_PATCH_END}\n`
+}
+
+async function synchronizeMarketplacePatch(marketplace: Marketplace): Promise<void> {
+  const home = process.env.DSH_HOME
+  if (home === undefined || home.length === 0) throw new Error('DSH_HOME is unavailable')
+  const path = join(home, 'profiles', 'local-dsh', 'cordis.patch.yml')
+  let current: string
+  try {
+    current = await readFile(path, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    current = ''
+  }
+  const start = current.indexOf(MARKETPLACE_PATCH_START)
+  const end = current.indexOf(MARKETPLACE_PATCH_END)
+  if (start < 0 || end < start) {
+    throw new Error('Local DSH marketplace patch is missing')
+  }
+  const after = end + MARKETPLACE_PATCH_END.length
+  const beforeText = current.slice(0, start).trimEnd()
+  const afterText = current.slice(after).replace(/^\s*/, '')
+  const next = `${beforeText}${beforeText.length === 0 ? '' : '\n\n'}${marketplacePatch(marketplace)}${afterText.length === 0 ? '' : `\n${afterText}`}`
+  if (next === current) return
+  const temporary = `${path}.part-${process.pid}`
+  await writeFile(temporary, next, 'utf8')
+  try {
+    await rename(temporary, path)
+  } catch {
+    await writeFile(path, next, 'utf8')
+  }
+}
+
+let marketplacePatchTail: Promise<void> = Promise.resolve()
+
+function queueMarketplacePatch(marketplace: Marketplace): Promise<void> {
+  const next = marketplacePatchTail.then(() => synchronizeMarketplacePatch(marketplace))
+  marketplacePatchTail = next.catch(() => {})
+  return next
 }
 
 function bridgeConfig(): { url: string; token: string } {
@@ -361,7 +420,11 @@ async function stateReply(
   ctx: Context,
   localSettings: SettingsScope<LocalDshSettings>,
 ): Promise<BridgeReply> {
-  return synchronizeState(ctx, localSettings, await callBridge('/v1/state', 'GET'))
+  const reply = await synchronizeState(ctx, localSettings, await callBridge('/v1/state', 'GET'))
+  if (reply.status < 200 || reply.status >= 300) return reply
+  const state = JSON.parse(reply.body) as Record<string, unknown>
+  state.marketplace = localSettings.get().marketplace
+  return { ...reply, body: JSON.stringify(state) }
 }
 
 async function makeRunningModelDefault(ctx: Context, reply: BridgeReply): Promise<void> {
@@ -391,6 +454,13 @@ async function handle(
   }
 
   const body = await readJson(req)
+  if (url.pathname === `${API_ROOT}/marketplace`) {
+    const marketplace = marketplaceFrom(body)
+    await localSettings.update({ marketplace })
+    await queueMarketplacePatch(marketplace)
+    forward(res, await stateReply(ctx, localSettings))
+    return
+  }
   if (url.pathname === `${API_ROOT}/inference`) {
     const enabled = enabledFrom(body)
     await localSettings.update({
@@ -512,10 +582,12 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => localSettings.watch(() => {
     void reconcile().catch(logFailure)
+    void queueMarketplacePatch(localSettings.get().marketplace).catch(logFailure)
   }), 'local-dsh-models: reconcile settings changes')
 
   void migrateLegacySettings(ctx, localSettings)
     .then(() => repairPendingRecommendedSelection(localSettings))
+    .then(() => queueMarketplacePatch(localSettings.get().marketplace))
     .then(reconcile)
     .catch(logFailure)
 

@@ -2,12 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import { AboutSection } from './AboutSection.tsx'
 import { LocalModelsSection } from './LocalModelsSection.tsx'
+import { MarketplaceSection } from './MarketplaceSection.tsx'
 import type { LocalDshLocaleKey, LocalDshTranslate } from './locale.ts'
 
-type TabId = 'models' | 'about'
+type TabId = 'models' | 'marketplace' | 'about'
 
 const TABS: ReadonlyArray<{ id: TabId; label: LocalDshLocaleKey }> = [
   { id: 'models', label: 'tab.models' },
+  { id: 'marketplace', label: 'tab.marketplace' },
   { id: 'about', label: 'tab.about' },
 ]
 
@@ -80,7 +82,11 @@ export function LocalDshSection({ t }: { t: LocalDshTranslate }): JSX.Element {
         aria-labelledby={`${tabsId}-tab-${tab.id}`}
         hidden={!selected}
       >
-        {tab.id === 'models' ? <LocalModelsSection t={t} /> : <AboutSection t={t} />}
+        {tab.id === 'models'
+          ? <LocalModelsSection t={t} />
+          : tab.id === 'marketplace'
+            ? <MarketplaceSection t={t} />
+            : <AboutSection t={t} />}
       </div>
     })}
   </section>

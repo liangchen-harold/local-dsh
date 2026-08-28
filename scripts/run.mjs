@@ -736,14 +736,31 @@ async function checkRuntime() {
   await writeFile(join(profileDir, 'package.json'), `${JSON.stringify({
     name: 'dsh-profile-local-dsh',
     private: true,
-    dependencies: { '@local-dsh/local-dsh': manifest.versions.localDshPlugin },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@local-dsh/local-dsh'] } },
+    dependencies: {},
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@dsh-fish/hub', 'dshmarket', '@local-dsh/local-dsh'] } },
   }, null, 2)}\n`);
-  await writeFile(join(profileDir, 'cordis.patch.yml'), '[]\n');
+  await writeFile(join(profileDir, 'cordis.patch.yml'), '# Local DSH marketplace selection (managed)\n- id: hub\n  disabled: true\n- id: dsh-market\n  disabled: true\n# End Local DSH marketplace selection\n');
   await writeFile(join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n');
-  const profilePlugin = join(profileDir, 'node_modules', '@local-dsh', 'local-dsh');
-  await mkdir(dirname(profilePlugin), { recursive: true });
-  await cp(join(payloadDir, manifest.entries.localDshPlugin), profilePlugin, { recursive: true });
+  await writeFile(join(profileDir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      '@local-dsh/local-dsh':\n        specifier: 0.1.0\n        version: 0.1.0\n");
+  const fallbackModules = join(profileHome, 'profiles', 'node_modules');
+  for (const [packageName, sourcePath] of [
+    ['@local-dsh/local-dsh', manifest.entries.localDshPlugin],
+    ['@dsh-fish/hub', 'lib/node_modules/@dsh-fish/hub'],
+    ['dshmarket', 'lib/node_modules/dshmarket'],
+  ]) {
+    const source = join(payloadDir, sourcePath);
+    const destination = join(fallbackModules, packageName);
+    await mkdir(dirname(destination), { recursive: true });
+    await symlink(source, destination, target.startsWith('win32-') ? 'junction' : 'dir');
+  }
+  const fixturePlugin = join(profileHome, 'profile-smoke-plugin');
+  await mkdir(fixturePlugin);
+  await writeFile(join(fixturePlugin, 'package.json'), `${JSON.stringify({
+    name: 'local-dsh-profile-smoke-plugin',
+    version: '1.0.0',
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }, null, 2)}\n`);
+  await writeFile(join(fixturePlugin, 'cordis.patch.yml'), '- insert:\n    - id: local-dsh-profile-smoke\n      name: local-dsh-profile-smoke-plugin\n');
   const launchWorkspace = join(profileHome, 'launch-workspace');
   await mkdir(launchWorkspace);
   try {
@@ -752,7 +769,56 @@ async function checkRuntime() {
       capture: true,
       env: { DSH_HOME: profileHome, PATH: [join(payloadDir, 'bin'), process.env.PATH ?? ''].join(delimiter) },
     });
-    if (!dump.stdout.includes('local-dsh-models')) throw new Error('desktop profile dump did not mount the Local DSH plugin');
+    for (const id of ['local-dsh-models', 'hub', 'dsh-market']) {
+      if (!dump.stdout.includes(id)) throw new Error(`desktop profile dump did not compose ${id}`);
+    }
+    await run(node, [dsh, 'plugin', '--profile', 'local-dsh', 'install', '--offline'], {
+      cwd: launchWorkspace,
+      capture: true,
+      env: { DSH_HOME: profileHome, PATH: [join(payloadDir, 'bin'), process.env.PATH ?? ''].join(delimiter) },
+    });
+    const profilePackage = await json(join(profileDir, 'package.json'));
+    if (profilePackage.dependencies?.['@local-dsh/local-dsh'] !== undefined) {
+      throw new Error('Local DSH plugin must not be a pnpm-managed profile dependency');
+    }
+    await run(node, [
+      dsh,
+      'plugin',
+      '--profile',
+      'local-dsh',
+      'add',
+      '--offline',
+      `file:${fixturePlugin}`,
+    ], {
+      cwd: launchWorkspace,
+      capture: true,
+      env: { DSH_HOME: profileHome, PATH: [join(payloadDir, 'bin'), process.env.PATH ?? ''].join(delimiter) },
+    });
+    const installedProfile = await json(join(profileDir, 'package.json'));
+    if (installedProfile.dependencies?.['@local-dsh/local-dsh'] !== undefined) {
+      throw new Error('pnpm add attempted to manage the Local DSH plugin');
+    }
+    if (installedProfile.dependencies?.['local-dsh-profile-smoke-plugin'] === undefined) {
+      throw new Error('profile plugin smoke fixture was not installed');
+    }
+    if (!installedProfile.dsh?.profile?.bundles?.includes('local-dsh-profile-smoke-plugin')) {
+      throw new Error('profile plugin smoke fixture was not added to DSH bundles');
+    }
+    await run(node, ['--input-type=module', '--eval', `
+      import { createRequire } from 'node:module'
+      import { pathToFileURL } from 'node:url'
+      const profileRequire = createRequire(process.env.LOCAL_DSH_PROFILE_MANIFEST)
+      for (const packageName of ['@local-dsh/local-dsh', '@dsh-fish/hub', 'dshmarket']) {
+        await import(pathToFileURL(profileRequire.resolve(packageName)).href)
+      }
+    `], {
+      cwd: launchWorkspace,
+      capture: true,
+      env: {
+        LOCAL_DSH_PROFILE_MANIFEST: join(profileDir, 'package.json'),
+        PATH: [join(payloadDir, 'bin'), process.env.PATH ?? ''].join(delimiter),
+      },
+    });
   } finally {
     await rm(profileHome, { recursive: true, force: true });
   }

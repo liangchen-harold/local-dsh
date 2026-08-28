@@ -7,7 +7,7 @@ const translations = {
     lang: 'zh-CN',
     states: {
       preparing: '正在准备本地运行环境…',
-      installing: '正在解压内置运行环境…',
+      installing: '首次启动准备中，请稍候',
       starting: '正在启动 DeepSeek Harness…',
       ready: '启动完成，正在打开 DSH…',
       failed: 'DSH 启动失败',
@@ -20,7 +20,7 @@ const translations = {
     lang: 'en',
     states: {
       preparing: 'Preparing the local runtime…',
-      installing: 'Unpacking the bundled runtime…',
+      installing: 'Preparing for first launch. Please wait.',
       starting: 'Starting DeepSeek Harness…',
       ready: 'DSH is ready. Opening…',
       failed: 'DSH failed to start',

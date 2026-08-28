@@ -167,10 +167,14 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
 
 fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
     const LEGACY_BUNDLE: &str = "@local-dsh/dsh-local-model";
-    const REQUIRED_BUNDLES: [&str; 3] = [
+    const LOCAL_DSH_BUNDLE: &str = "@local-dsh/local-dsh";
+    const RUNTIME_PROFILE_MODULES: [&str; 2] = ["@dsh-fish/hub", "dshmarket"];
+    const REQUIRED_BUNDLES: [&str; 5] = [
         "@deepseek-ai/dsh-base",
         "@deepseek-ai/dsh-web-app",
-        "@local-dsh/local-dsh",
+        "@dsh-fish/hub",
+        "dshmarket",
+        LOCAL_DSH_BUNDLE,
     ];
 
     let directory = crate::models::dsh_home()?
@@ -205,10 +209,7 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
             AppError::Message("Local DSH profile dependencies must be an object".into())
         })?;
     dependencies.remove(LEGACY_BUNDLE);
-    dependencies.insert(
-        "@local-dsh/local-dsh".to_owned(),
-        Value::String(runtime.manifest.versions.local_dsh_plugin.clone()),
-    );
+    dependencies.remove(LOCAL_DSH_BUNDLE);
     root.insert(
         "localDsh".to_owned(),
         json!({ "managed": true, "schemaVersion": 1 }),
@@ -244,9 +245,16 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
     write_json_atomically(&package_path, &package)?;
 
     let patch = directory.join("cordis.patch.yml");
-    if !patch.exists() {
-        fs::write(&patch, "[]\n")
-            .map_err(|error| AppError::io("create Local DSH profile patch", &patch, error))?;
+    ensure_marketplace_patch(&patch)?;
+    remove_legacy_profile_plugin(&directory)?;
+    let local_plugin_source = match development_plugin_source() {
+        Some(source) => source,
+        None => safe_join(&runtime.root, &runtime.manifest.entries.local_dsh_plugin)?,
+    };
+    ensure_runtime_profile_module(runtime, LOCAL_DSH_BUNDLE, &local_plugin_source, true)?;
+    for package in RUNTIME_PROFILE_MODULES {
+        let source = safe_join(&runtime.root, &format!("lib/node_modules/{package}"))?;
+        ensure_runtime_profile_module(runtime, package, &source, false)?;
     }
     let workspace = directory.join("pnpm-workspace.yaml");
     if !workspace.exists() {
@@ -256,64 +264,145 @@ fn ensure_desktop_profile(runtime: &InstalledRuntime) -> AppResult<()> {
         )
         .map_err(|error| AppError::io("create Local DSH profile workspace", &workspace, error))?;
     }
-    install_profile_plugin(&directory, runtime)?;
     Ok(())
 }
 
-fn install_profile_plugin(profile: &Path, runtime: &InstalledRuntime) -> AppResult<()> {
-    let source = safe_join(&runtime.root, &runtime.manifest.entries.local_dsh_plugin)?;
-    let scope = profile.join("node_modules").join("@local-dsh");
-    let destination = scope.join("local-dsh");
-    fs::create_dir_all(&scope)
-        .map_err(|error| AppError::io("create Local DSH plugin scope", &scope, error))?;
-    for legacy_name in ["dsh-local-model", ".ignored_dsh-local-model"] {
-        let legacy = scope.join(legacy_name);
-        if legacy.exists() {
-            fs::remove_dir_all(&legacy).map_err(|error| {
-                AppError::io("remove legacy Local DSH profile plugin", &legacy, error)
-            })?;
-        }
+fn ensure_runtime_profile_module(
+    runtime: &InstalledRuntime,
+    package: &str,
+    source: &Path,
+    replace_non_runtime_link: bool,
+) -> AppResult<()> {
+    if !source.join("package.json").is_file() {
+        return Err(AppError::Message(format!(
+            "embedded runtime module is missing its package.json: {}",
+            source.display()
+        )));
     }
-    let marker = destination.join(".local-dsh-runtime");
-    let development_marker = destination.join(".local-dsh-dev");
-    let development_source = development_plugin_source();
-    let lib_is_link = fs::symlink_metadata(destination.join("lib"))
-        .is_ok_and(|metadata| metadata.file_type().is_symlink());
-    if marker.is_file()
-        && fs::read_to_string(&marker)
-            .is_ok_and(|value| value.trim() == runtime.manifest.runtime_id)
-        && destination.join("package.json").is_file()
-        && destination.join("lib/index.js").is_file()
-        && destination.join("lib/client.js").is_file()
-        && (development_source.is_some() || (!development_marker.exists() && !lib_is_link))
-    {
-        if let Some(source) = development_source.as_deref() {
-            install_development_plugin_lib(&destination, source)?;
+    let modules = crate::models::dsh_home()?
+        .join("profiles")
+        .join("node_modules");
+    let destination = modules.join(package);
+    let parent = destination.parent().ok_or_else(|| {
+        AppError::Message(format!(
+            "resolve profile module parent for package {package}"
+        ))
+    })?;
+    fs::create_dir_all(parent)
+        .map_err(|error| AppError::io("create Local DSH module fallback", parent, error))?;
+
+    match fs::symlink_metadata(&destination) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            let target = fs::read_link(&destination).map_err(|error| {
+                AppError::io("read Local DSH module fallback", &destination, error)
+            })?;
+            if target == source {
+                return Ok(());
+            }
+            let runtime_directory = runtime.root.parent().ok_or_else(|| {
+                AppError::Message(format!(
+                    "resolve embedded runtime directory for module {package}"
+                ))
+            })?;
+            if !replace_non_runtime_link && !target.starts_with(runtime_directory) {
+                return Ok(());
+            }
         }
-        return Ok(());
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(AppError::io(
+                "inspect Local DSH module fallback",
+                &destination,
+                error,
+            ));
+        }
     }
 
-    let partial = scope.join(format!(".local-dsh.part-{}", std::process::id()));
-    if partial.exists() {
-        fs::remove_dir_all(&partial)
-            .map_err(|error| AppError::io("remove partial Local DSH plugin", &partial, error))?;
+    let temporary = destination.with_extension(format!("link-{}", std::process::id()));
+    if temporary.exists() {
+        return Err(AppError::Message(format!(
+            "Local DSH module fallback temporary path already exists: {}",
+            temporary.display()
+        )));
     }
-    copy_directory(&source, &partial)?;
-    fs::write(
-        partial.join(".local-dsh-runtime"),
-        &runtime.manifest.runtime_id,
-    )
-    .map_err(|error| AppError::io("write Local DSH plugin marker", &partial, error))?;
-    if destination.exists() {
-        fs::remove_dir_all(&destination).map_err(|error| {
-            AppError::io("replace Local DSH profile plugin", &destination, error)
+    create_directory_link(&source, &temporary)
+        .map_err(|error| AppError::io("create Local DSH module fallback", &temporary, error))?;
+    #[cfg(windows)]
+    if fs::symlink_metadata(&destination).is_ok() {
+        fs::remove_file(&destination).map_err(|error| {
+            AppError::io("replace Local DSH module fallback", &destination, error)
         })?;
     }
-    fs::rename(&partial, &destination)
-        .map_err(|error| AppError::io("install Local DSH profile plugin", &destination, error))?;
-    if let Some(source) = development_source.as_deref() {
-        install_development_plugin_lib(&destination, source)?;
+    fs::rename(&temporary, &destination)
+        .map_err(|error| AppError::io("install Local DSH module fallback", &destination, error))?;
+    Ok(())
+}
+
+fn remove_legacy_profile_plugin(profile: &Path) -> AppResult<()> {
+    let scope = profile.join("node_modules").join("@local-dsh");
+    for legacy_name in ["dsh-local-model", ".ignored_dsh-local-model"] {
+        let legacy = scope.join(legacy_name);
+        remove_directory_entry(&legacy).map_err(|error| {
+            AppError::io("remove legacy Local DSH profile plugin", &legacy, error)
+        })?;
     }
+
+    let destination = scope.join("local-dsh");
+    match fs::symlink_metadata(&destination) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(AppError::io(
+            "inspect legacy Local DSH profile plugin",
+            &destination,
+            error,
+        )),
+        Ok(_) if destination.join(".local-dsh-runtime").is_file() => {
+            remove_directory_entry(&destination).map_err(|error| {
+                AppError::io(
+                    "remove legacy Local DSH profile plugin",
+                    &destination,
+                    error,
+                )
+            })
+        }
+        Ok(_) => Err(AppError::Message(format!(
+            "refusing to replace unmanaged Local DSH profile plugin: {}",
+            destination.display()
+        ))),
+    }
+}
+
+const MARKETPLACE_PATCH_START: &str = "# Local DSH marketplace selection (managed)";
+const MARKETPLACE_PATCH_END: &str = "# End Local DSH marketplace selection";
+
+fn ensure_marketplace_patch(path: &Path) -> AppResult<()> {
+    let current = match fs::read_to_string(path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(AppError::io("read Local DSH profile patch", path, error)),
+    };
+    if current.contains(MARKETPLACE_PATCH_START) && current.contains(MARKETPLACE_PATCH_END) {
+        return Ok(());
+    }
+    let base = if current.trim() == "[]" {
+        ""
+    } else {
+        current.trim_end()
+    };
+    let next = format!(
+        "{base}{}{MARKETPLACE_PATCH_START}\n- id: hub\n  disabled: true\n- id: dsh-market\n  disabled: true\n{MARKETPLACE_PATCH_END}\n",
+        if base.is_empty() { "" } else { "\n\n" },
+    );
+    let temporary = path.with_extension("yml.part");
+    fs::write(&temporary, next)
+        .map_err(|error| AppError::io("write Local DSH profile patch", &temporary, error))?;
+    #[cfg(windows)]
+    if path.exists() {
+        fs::remove_file(path)
+            .map_err(|error| AppError::io("replace Local DSH profile patch", path, error))?;
+    }
+    fs::rename(&temporary, path)
+        .map_err(|error| AppError::io("install Local DSH profile patch", path, error))?;
     Ok(())
 }
 
@@ -329,53 +418,15 @@ fn development_plugin_source() -> Option<PathBuf> {
     None
 }
 
-fn install_development_plugin_lib(destination: &Path, source: &Path) -> AppResult<()> {
-    let source = source.join("lib");
-    for filename in ["index.js", "client.js"] {
-        let entry = source.join(filename);
-        if !entry.is_file() {
-            return Err(AppError::Message(format!(
-                "development plugin bundle is missing: {}",
-                entry.display()
-            )));
-        }
-    }
-
-    let link = destination.join("lib");
-    let temporary = destination.join(format!(".lib.dev-{}", std::process::id()));
-    remove_directory_entry(&temporary).map_err(|error| {
-        AppError::io(
-            "remove partial Local DSH development link",
-            &temporary,
-            error,
-        )
-    })?;
-    create_development_directory_link(&source, &temporary).map_err(|error| {
-        AppError::io(
-            "create Local DSH development link (enable Windows Developer Mode if required)",
-            &temporary,
-            error,
-        )
-    })?;
-    remove_directory_entry(&link)
-        .map_err(|error| AppError::io("replace Local DSH plugin lib", &link, error))?;
-    fs::rename(&temporary, &link)
-        .map_err(|error| AppError::io("install Local DSH development link", &link, error))?;
-    fs::write(
-        destination.join(".local-dsh-dev"),
-        source.to_string_lossy().as_bytes(),
-    )
-    .map_err(|error| AppError::io("write Local DSH development marker", destination, error))?;
-    Ok(())
-}
-
 fn remove_directory_entry(path: &Path) -> std::io::Result<()> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
-    if metadata.is_dir() || path.is_dir() {
+    if metadata.file_type().is_symlink() || metadata.is_file() {
+        fs::remove_file(path)
+    } else if metadata.is_dir() {
         fs::remove_dir_all(path)
     } else {
         fs::remove_file(path)
@@ -383,42 +434,13 @@ fn remove_directory_entry(path: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(unix)]
-fn create_development_directory_link(source: &Path, destination: &Path) -> std::io::Result<()> {
+fn create_directory_link(source: &Path, destination: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(source, destination)
 }
 
 #[cfg(windows)]
-fn create_development_directory_link(source: &Path, destination: &Path) -> std::io::Result<()> {
+fn create_directory_link(source: &Path, destination: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_dir(source, destination)
-}
-
-fn copy_directory(source: &Path, destination: &Path) -> AppResult<()> {
-    fs::create_dir_all(destination)
-        .map_err(|error| AppError::io("create Local DSH plugin directory", destination, error))?;
-    let entries = fs::read_dir(source)
-        .map_err(|error| AppError::io("read embedded Local DSH plugin", source, error))?;
-    for entry in entries {
-        let entry = entry
-            .map_err(|error| AppError::io("read embedded Local DSH plugin entry", source, error))?;
-        let source_path = entry.path();
-        let destination_path = destination.join(entry.file_name());
-        let file_type = entry.file_type().map_err(|error| {
-            AppError::io("inspect embedded Local DSH plugin", &source_path, error)
-        })?;
-        if file_type.is_dir() {
-            copy_directory(&source_path, &destination_path)?;
-        } else if file_type.is_file() {
-            fs::copy(&source_path, &destination_path).map_err(|error| {
-                AppError::io("copy embedded Local DSH plugin", &destination_path, error)
-            })?;
-        } else {
-            return Err(AppError::Message(format!(
-                "unsupported file in embedded Local DSH plugin: {}",
-                source_path.display()
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn write_json_atomically(path: &Path, value: &Value) -> AppResult<()> {

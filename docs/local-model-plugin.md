@@ -31,17 +31,23 @@ DSH React Client
 桌面端运行 `dsh --profile local-dsh`。profile 位于：
 
 ```text
-${DSH_HOME:-~/.dsh}/profiles/local-dsh/
-├─ package.json
-├─ cordis.patch.yml
-├─ pnpm-workspace.yaml
-└─ node_modules/@local-dsh/local-dsh/
+${DSH_HOME:-~/.dsh}/profiles/
+├─ local-dsh/
+│  ├─ package.json
+│  ├─ cordis.patch.yml
+│  ├─ pnpm-workspace.yaml
+│  └─ node_modules/                       # 仅由 pnpm 管理用户安装的插件
+└─ node_modules/
+   ├─ @local-dsh/local-dsh/ -> <runtime>/lib/node_modules/@local-dsh/local-dsh/
+   ├─ @dsh-fish/hub/ -> <runtime>/lib/node_modules/@dsh-fish/hub/
+   └─ dshmarket/ -> <runtime>/lib/node_modules/dshmarket/
 ```
 
 `package.json` 的 bundle 顺序固定包含 `dsh-base`、`dsh-web-app` 和本插件，同时保留用户添加的其他
-bundle。插件在构建时进入内置 runtime，启动时按 runtime ID 原子部署到 profile 的标准
-`node_modules`。这是 Node ESM 的正常包解析结构，Windows 不需要创建符号链接，也不会把整棵 DSH
-依赖复制到 profile。
+bundle。Local DSH、Hub 和 DSHMarket 都是随 runtime 交付的内置 bundle，不属于 profile 的
+`dependencies`。启动时 Host 在 profile 父级的 fallback `node_modules` 中原子更新目录链接；DSH 和
+Node 通过正常的父级解析规则加载它们。用户通过市场安装的插件才写入 `dependencies` 并由 pnpm
+管理。
 
 配置、凭据、会话和模型仍全部使用标准 DSH Home。桌面应用不设置私有 `DSH_HOME`。Local DSH
 通过 DSH Settings 服务在 `${DSH_HOME:-~/.dsh}/settings.yaml` 中维护独立命名空间：
@@ -107,16 +113,15 @@ make check           # 插件、runtime 和 Rust 的完整静态/smoke 检查
 make dev             # 使用 staged runtime 启动，并监听插件源码热更新 Host/Client
 ```
 
-`make dev` 启动后会监听插件的 `src/` 和 `scripts/`。debug 启动会让标准 `local-dsh` profile 中这个
-受管插件的 `lib/` 临时链接到仓库生成目录；每次构建成功，Host 由一个只观察该目录的 DSH HMR
-overlay 重载，Client 由 DSH 自带的 client HMR 重载。这样既保留裸包名及标准 Node 包解析，又让
-Host 的真实模块路径处于 `node_modules` 之外——DSH Host HMR 会主动排除 `node_modules`，简单复制
-文件并不能使 Host 热更新。这个循环不重新组装约 100 MiB 的 runtime，也不重启 Tauri 或 DSH；
-构建失败时保留上一次可工作的 bundle，并继续等待下一次修改。
+`make dev` 启动后会监听插件的 `src/` 和 `scripts/`。debug 启动会让 profile fallback 中整个受管插件
+目录临时链接到仓库目录；每次构建成功，Host 由一个只观察该目录的 DSH HMR overlay 重载，Client
+由 DSH 自带的 client HMR 重载。这样既保留裸包名及标准 Node 包解析，又让 Host 的真实模块路径
+处于 `node_modules` 之外——DSH Host HMR 会主动排除 `node_modules`，简单复制文件并不能使 Host
+热更新。这个循环不重新组装约 100 MiB 的 runtime，也不重启 Tauri 或 DSH；构建失败时保留上一次
+可工作的 bundle，并继续等待下一次修改。
 
-开发链接带有 `.local-dsh-dev` 标记。未设置开发环境的应用下次启动会从内置 runtime 恢复普通目录，
-所以开发状态不会进入发行行为。Windows 创建目录链接需要启用“开发人员模式”或以具备符号链接权限
-的账户运行。
+未设置开发环境的应用下次启动会将链接恢复到内置 runtime，所以开发状态不会进入发行行为。Windows
+创建目录链接需要启用“开发人员模式”或以具备符号链接权限的账户运行。
 
 项目级开发流程属于根 `Makefile`。`Makefile.local` 只放代理、镜像、目标平台等未提交的机器本地
 差异，不再重复定义插件 stamp 或构建规则。发行构建不会传入上述 HMR overlay 或开发目录。

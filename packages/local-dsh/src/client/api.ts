@@ -52,12 +52,15 @@ export interface LocalInferenceSettings {
   modelId?: string
 }
 
+export type Marketplace = 'none' | 'dshmarket' | 'dsh-fish'
+
 export interface LocalModelState {
   models: ModelStatus[]
   hardware: HardwareRecommendation
   llama: LlamaStatus
   onboardingVersion: number
   localInference: LocalInferenceSettings
+  marketplace: Marketplace
   providerReady: boolean
   versions: LocalDshVersions
 }

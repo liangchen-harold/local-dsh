@@ -110,6 +110,7 @@ Implementation details are documented in [Runtime Packaging](./docs/runtime-pack
 | Site | Link |
 | --- | --- |
 | DSH Plugin Site | [dsh.fish](http://dsh.fish/) |
+| DSH Market | [dshmarket.com](https://dshmarket.com) |
 | LINUX DO Open Source Community | [linux.do](https://linux.do) |
 
 ## License

@@ -259,6 +259,172 @@ export const styles = String.raw`
   font-size: 11px;
   line-height: 16px;
 }
+
+.localDshMarketplace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.localDshMarketplace header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.localDshMarketplace h3,
+.localDshMarketplace p {
+  margin: 0;
+}
+.localDshMarketplace h3 {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+.localDshMarketplace header p,
+.localDshMarketplace__copy > span {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.localDshMarketplace__options {
+  display: grid;
+  gap: 8px;
+}
+.localDshMarketplace__option {
+  width: 100%;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease;
+}
+.localDshMarketplace__option:hover:not(:disabled) {
+  border-color: var(--dsw-alias-brand-primary);
+}
+.localDshMarketplace__option[aria-checked="true"] {
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-bg-module-platform);
+}
+.localDshMarketplace__option:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.localDshMarketplace__option:disabled {
+  cursor: default;
+  opacity: .62;
+}
+.localDshMarketplace__choice {
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 50%;
+  padding: 3px;
+  flex: none;
+}
+.localDshMarketplace__choice > span {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+  background: transparent;
+}
+.localDshMarketplace__option[aria-checked="true"] .localDshMarketplace__choice {
+  border-color: var(--dsw-alias-brand-primary);
+}
+.localDshMarketplace__option[aria-checked="true"] .localDshMarketplace__choice > span {
+  background: var(--dsw-alias-brand-primary);
+}
+.localDshMarketplace__copy {
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.localDshMarketplace__copy strong {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.localDshMarketplace__updating,
+.localDshMarketplace__error {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.localDshMarketplace__error {
+  color: var(--dsw-alias-state-error-primary);
+}
+.localDshMarketplace__refreshDialog footer button:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.localDshMarketplace__refreshDialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 40px));
+  max-width: none;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .24);
+}
+.localDshMarketplace__refreshDialog::backdrop {
+  background: rgba(0, 0, 0, .38);
+  backdrop-filter: blur(2px);
+}
+.localDshMarketplace__refreshDialogPanel {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.localDshMarketplace__refreshDialog h3,
+.localDshMarketplace__refreshDialog p {
+  margin: 0;
+}
+.localDshMarketplace__refreshDialog h3 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.localDshMarketplace__refreshDialog p {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.localDshMarketplace__refreshDialog footer {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.localDshMarketplace__refreshDialog footer button {
+  min-width: 84px;
+  height: 32px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 16px;
+  padding: 0 14px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.localDshMarketplace__refreshDialog footer button:last-child {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
 .localDshModels__progressLabel {
   width: 24px;
 }

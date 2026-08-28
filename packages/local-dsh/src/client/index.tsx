@@ -25,7 +25,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'local-models',
-    order: 20,
+    order: 9999,
     label: () => t('nav'),
     locale: LOCALE_NS,
   }, LocalDshSection))
