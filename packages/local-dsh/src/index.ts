@@ -8,6 +8,8 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { settingsNamespace, type SettingsScope } from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
 
+import { registerLogExport } from './logExport.ts'
+
 const API_ROOT = '/api/local-models'
 const PROVIDER_ID = 'local-llama'
 const LOCAL_API_KEY_ENV = 'LOCAL_DSH_LLAMA_API_KEY'
@@ -629,6 +631,7 @@ async function handle(
 }
 
 export function apply(ctx: Context): void {
+  registerLogExport(ctx)
   bridgeConfig()
   const localSettings = ctx.settings.register(LOCAL_DSH_SETTINGS, LocalDshSettingsSchema)
   let reconcileTail: Promise<void> = Promise.resolve()
