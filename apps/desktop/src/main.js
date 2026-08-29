@@ -63,14 +63,23 @@ function applyLocale(nextLocale) {
 applyLocale(locale);
 
 const tauri = window.__TAURI__;
+function reportClientError(message) {
+  if (!tauri?.core?.invoke) return;
+  void tauri.core.invoke('record_client_error', { message: String(message) }).catch(() => {});
+}
+
+window.addEventListener('error', (event) => reportClientError(event.error ?? event.message));
+window.addEventListener('unhandledrejection', (event) => reportClientError(event.reason));
+
 if (!tauri) {
   render({ state: 'failed', message: translations[locale].tauriUnavailable });
 } else {
   tauri.core.invoke('startup_locale').then((savedLocale) => {
     if (savedLocale) applyLocale(savedLocale);
-  }).catch(() => {});
+  }).catch(reportClientError);
   tauri.event.listen('dsh-status', ({ payload }) => render(payload));
   tauri.core.invoke('dsh_status').then(render).catch((error) => {
+    reportClientError(error);
     render({ state: 'failed', message: String(error) });
   });
   retry.addEventListener('click', async () => {

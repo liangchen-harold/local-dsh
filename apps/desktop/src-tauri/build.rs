@@ -34,5 +34,14 @@ fn main() {
     );
     println!("cargo:rustc-env=LOCAL_DSH_BUILD_VERSION={build_version}");
 
-    tauri_build::build()
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "dsh_status",
+            "restart_dsh",
+            "startup_locale",
+            "open_external_url",
+            "record_client_error",
+        ]),
+    ))
+    .expect("build Tauri application permissions")
 }

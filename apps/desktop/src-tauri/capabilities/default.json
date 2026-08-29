@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Local DSH loading window",
+  "description": "Local DSH desktop window",
   "windows": ["main", "models"],
-  "permissions": ["core:default"]
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": [
+    "core:default",
+    "allow-dsh-status",
+    "allow-restart-dsh",
+    "allow-startup-locale",
+    "allow-open-external-url",
+    "allow-record-client-error"
+  ]
 }

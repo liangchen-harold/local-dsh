@@ -81,6 +81,7 @@ pub fn start_in_background(app: AppHandle) {
     set_status(&app, DshStatus::new("preparing", None));
     thread::spawn(move || {
         if let Err(error) = start(&app) {
+            crate::diagnostics::record(&app, "DSH startup", &error.to_string());
             set_status(&app, DshStatus::new("failed", Some(error.to_string())));
         }
     });

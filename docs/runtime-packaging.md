@@ -548,6 +548,7 @@ pnpm Home。runtime 中的 shim 只保证 `node`、`dsh` 和 `pnpm` 可以从子
 Rust Host：
 
 - 同时捕获 stdout/stderr 并写入 `logs/dsh.log`；
+- 桌面宿主与 WebView 的诊断信息写入 `logs/desktop.log`；模型服务输出写入 `logs/llama-server.log`；
 - 在启动前预留随机 loopback 端口，并将其作为明确参数传入；
 - 在超时内完成 HTTP 健康检查后才让 WebView 导航；
 - 启动失败时保留日志并向本地启动页提供重试和打开日志操作；

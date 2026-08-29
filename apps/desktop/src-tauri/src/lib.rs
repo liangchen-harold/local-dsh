@@ -1,9 +1,12 @@
 mod control;
+mod diagnostics;
 mod dsh;
 mod error;
 mod locale;
 mod models;
 mod runtime;
+
+use std::process::Command;
 
 use dsh::{DshStatus, HostState};
 #[cfg(not(target_os = "windows"))]
@@ -27,6 +30,55 @@ fn restart_dsh(app: tauri::AppHandle) -> DshStatus {
 #[tauri::command]
 fn startup_locale() -> Option<locale::StartupLocale> {
     locale::read_dsh_locale()
+}
+
+#[tauri::command]
+fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let result = open_external_url_inner(&url);
+    if let Err(error) = &result {
+        diagnostics::record(&app, "external link", error);
+    }
+    result
+}
+
+fn open_external_url_inner(value: &str) -> Result<(), String> {
+    let url = url::Url::parse(value).map_err(|error| format!("invalid external URL: {error}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("only HTTP and HTTPS links can be opened externally".into());
+    }
+    let mut command = external_browser_command(url.as_str());
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("open external URL: {error}"))
+}
+
+#[tauri::command]
+fn record_client_error(app: tauri::AppHandle, message: String) {
+    const MAX_MESSAGE_LEN: usize = 8 * 1024;
+    let message = message.chars().take(MAX_MESSAGE_LEN).collect::<String>();
+    diagnostics::record(&app, "webview", &message);
+}
+
+#[cfg(target_os = "macos")]
+fn external_browser_command(url: &str) -> Command {
+    let mut command = Command::new("open");
+    command.arg(url);
+    command
+}
+
+#[cfg(target_os = "windows")]
+fn external_browser_command(url: &str) -> Command {
+    let mut command = Command::new("rundll32.exe");
+    command.arg("url.dll,FileProtocolHandler").arg(url);
+    command
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+fn external_browser_command(url: &str) -> Command {
+    let mut command = Command::new("xdg-open");
+    command.arg(url);
+    command
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -130,8 +182,11 @@ pub fn run() {
             dsh_status,
             restart_dsh,
             startup_locale,
+            open_external_url,
+            record_client_error,
         ])
         .setup(|app| {
+            diagnostics::record(app.handle(), "desktop", "Local DSH started");
             #[cfg(not(target_os = "windows"))]
             {
                 let menu = application_menu(app.handle())?;
