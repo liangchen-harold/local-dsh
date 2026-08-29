@@ -678,6 +678,50 @@ svg {
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.26), 0 0 24px rgba(132, 158, 245, 0.16);
 }
 
+.download-tooltip {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  width: max-content;
+  max-width: 260px;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  color: #8d99ad;
+  background: rgba(13, 20, 36, 0.82);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.download-tooltip::after {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  border: 5px solid transparent;
+  border-bottom-color: rgba(13, 20, 36, 0.82);
+  transform: translateX(-50%);
+}
+
+.download-button:hover .download-tooltip,
+.download-button:focus-visible .download-tooltip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 .benefit-list {
   display: flex;
   flex-wrap: wrap;
