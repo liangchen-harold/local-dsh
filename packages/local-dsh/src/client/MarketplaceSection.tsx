@@ -1,13 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 
 import { type LocalModelState, type Marketplace, request } from './api.ts'
+import { MarketplaceOptions } from './MarketplaceOptions.tsx'
 import type { LocalDshTranslate } from './locale.ts'
-
-const OPTIONS: ReadonlyArray<{ id: Marketplace; title: 'marketplace.none.title' | 'marketplace.dshmarket.title' | 'marketplace.dshFish.title'; description: 'marketplace.none.description' | 'marketplace.dshmarket.description' | 'marketplace.dshFish.description'; url?: string }> = [
-  { id: 'none', title: 'marketplace.none.title', description: 'marketplace.none.description' },
-  { id: 'dshmarket', title: 'marketplace.dshmarket.title', description: 'marketplace.dshmarket.description', url: 'https://github.com/dsh-market/dsh-market' },
-  { id: 'dsh-fish', title: 'marketplace.dshFish.title', description: 'marketplace.dshFish.description', url: 'https://github.com/stvlynn/dsh.fish' },
-]
 
 export function MarketplaceSection({ t }: { t: LocalDshTranslate }): JSX.Element {
   const [marketplace, setMarketplace] = useState<Marketplace | null>(null)
@@ -59,32 +54,16 @@ export function MarketplaceSection({ t }: { t: LocalDshTranslate }): JSX.Element
       <h3>{t('marketplace.title')}</h3>
       <p id="local-dsh-marketplace-description">{t('marketplace.description')}</p>
     </header>
-    <div className="localDshMarketplace__options" role="radiogroup" aria-label={t('marketplace.title')}>
-      {OPTIONS.map((option) => {
-        const selected = option.id === marketplace
-        const busy = pending === option.id
-        return <button
-          type="button"
-          key={option.id}
-          className="localDshMarketplace__option"
-          role="radio"
-          aria-checked={selected}
-          data-selected={selected}
-          disabled={pending !== null || marketplace === null || selected}
-          onClick={() => { void select(option.id) }}
-        >
-          <span className="localDshMarketplace__choice" aria-hidden="true"><span /></span>
-          <span className="localDshMarketplace__copy">
-            <span className="localDshMarketplace__title">
-              <strong>{t(option.title)}</strong>
-              {option.url !== undefined && <a className="localDshMarketplace__details" href={option.url} target="_blank" rel="noreferrer" onClick={(event) => { event.stopPropagation() }}>{t('marketplace.details')}</a>}
-            </span>
-            <span>{t(option.description)}</span>
-          </span>
-          {busy && <span className="localDshMarketplace__updating">{t('marketplace.updating')}</span>}
-        </button>
-      })}
-    </div>
+    <MarketplaceOptions
+      t={t}
+      ariaLabel={t('marketplace.title')}
+      selected={marketplace}
+      pending={pending}
+      disabled={pending !== null || marketplace === null}
+      disableSelected
+      showPending
+      onSelect={(next) => { void select(next) }}
+    />
     {failed && <p className="localDshMarketplace__error" role="alert">{t('marketplace.error')}</p>}
     <dialog
       ref={refreshDialog}

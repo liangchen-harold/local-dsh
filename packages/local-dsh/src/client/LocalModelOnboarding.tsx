@@ -4,20 +4,10 @@ import type { SettingsOnboardingOwnerProps } from '@deepseek-ai/dsh-client-ui-se
 
 import { type LocalModelState, type Marketplace, request } from './api.ts'
 import { LocalModelsSection } from './LocalModelsSection.tsx'
+import { MarketplaceOptions } from './MarketplaceOptions.tsx'
 import type { LocalDshTranslate } from './locale.ts'
 
 const ONBOARDING_VERSION = 2
-
-const MARKETPLACE_OPTIONS: ReadonlyArray<{
-  id: Marketplace
-  title: 'marketplace.none.title' | 'marketplace.dshmarket.title' | 'marketplace.dshFish.title'
-  description: 'marketplace.none.description' | 'marketplace.dshmarket.description' | 'marketplace.dshFish.description'
-  url?: string
-}> = [
-  { id: 'none', title: 'marketplace.none.title', description: 'marketplace.none.description' },
-  { id: 'dshmarket', title: 'marketplace.dshmarket.title', description: 'marketplace.dshmarket.description', url: 'https://github.com/dsh-market/dsh-market' },
-  { id: 'dsh-fish', title: 'marketplace.dshFish.title', description: 'marketplace.dshFish.description', url: 'https://github.com/stvlynn/dsh.fish' },
-]
 
 interface Props extends SettingsOnboardingOwnerProps {
   t: LocalDshTranslate
@@ -188,33 +178,16 @@ export function LocalModelOnboarding(props: Props): JSX.Element | null {
             </div>
           : marketplaceStep
             ? <div className="localDshOnboarding__marketplace">
-                <div className="localDshMarketplace__options" role="radiogroup" aria-label={t('onboarding.marketplace.title')}>
-                  {MARKETPLACE_OPTIONS.map((option) => {
-                    const selected = option.id === marketplace
-                    return <button
-                      type="button"
-                      key={option.id}
-                      className="localDshMarketplace__option"
-                      role="radio"
-                      aria-checked={selected}
-                      data-selected={selected}
-                      disabled={marketplacePending}
-                      onClick={() => {
-                        setMarketplace(option.id)
-                        setMarketplaceFailed(false)
-                      }}
-                    >
-                      <span className="localDshMarketplace__choice" aria-hidden="true"><span /></span>
-                      <span className="localDshMarketplace__copy">
-                        <span className="localDshMarketplace__title">
-                          <strong>{t(option.title)}</strong>
-                          {option.url !== undefined && <a className="localDshMarketplace__details" href={option.url} target="_blank" rel="noreferrer" onClick={(event) => { event.stopPropagation() }}>{t('marketplace.details')}</a>}
-                        </span>
-                        <span>{t(option.description)}</span>
-                      </span>
-                    </button>
-                  })}
-                </div>
+                <MarketplaceOptions
+                  t={t}
+                  ariaLabel={t('onboarding.marketplace.title')}
+                  selected={marketplace}
+                  disabled={marketplacePending}
+                  onSelect={(next) => {
+                    setMarketplace(next)
+                    setMarketplaceFailed(false)
+                  }}
+                />
                 {marketplaceFailed && <p className="localDshOnboarding__error" role="alert">{t('onboarding.marketplace.error')}</p>}
               </div>
               : localSetupStep
