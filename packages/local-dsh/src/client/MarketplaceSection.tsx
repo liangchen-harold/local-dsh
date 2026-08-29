@@ -3,10 +3,10 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { type LocalModelState, type Marketplace, request } from './api.ts'
 import type { LocalDshTranslate } from './locale.ts'
 
-const OPTIONS: ReadonlyArray<{ id: Marketplace; title: 'marketplace.none.title' | 'marketplace.dshmarket.title' | 'marketplace.dshFish.title'; description: 'marketplace.none.description' | 'marketplace.dshmarket.description' | 'marketplace.dshFish.description' }> = [
+const OPTIONS: ReadonlyArray<{ id: Marketplace; title: 'marketplace.none.title' | 'marketplace.dshmarket.title' | 'marketplace.dshFish.title'; description: 'marketplace.none.description' | 'marketplace.dshmarket.description' | 'marketplace.dshFish.description'; url?: string }> = [
   { id: 'none', title: 'marketplace.none.title', description: 'marketplace.none.description' },
-  { id: 'dshmarket', title: 'marketplace.dshmarket.title', description: 'marketplace.dshmarket.description' },
-  { id: 'dsh-fish', title: 'marketplace.dshFish.title', description: 'marketplace.dshFish.description' },
+  { id: 'dshmarket', title: 'marketplace.dshmarket.title', description: 'marketplace.dshmarket.description', url: 'https://github.com/dsh-market/dsh-market' },
+  { id: 'dsh-fish', title: 'marketplace.dshFish.title', description: 'marketplace.dshFish.description', url: 'https://github.com/stvlynn/dsh.fish' },
 ]
 
 export function MarketplaceSection({ t }: { t: LocalDshTranslate }): JSX.Element {
@@ -33,7 +33,10 @@ export function MarketplaceSection({ t }: { t: LocalDshTranslate }): JSX.Element
   useEffect(() => {
     const dialog = refreshDialog.current
     if (dialog === null) return
-    if (refreshPrompt && !dialog.open) dialog.showModal()
+    if (refreshPrompt && !dialog.open) {
+      dialog.showModal()
+      dialog.focus({ preventScroll: true })
+    }
     if (!refreshPrompt && dialog.open) dialog.close()
   }, [refreshPrompt])
 
@@ -66,12 +69,16 @@ export function MarketplaceSection({ t }: { t: LocalDshTranslate }): JSX.Element
           className="localDshMarketplace__option"
           role="radio"
           aria-checked={selected}
+          data-selected={selected}
           disabled={pending !== null || marketplace === null || selected}
           onClick={() => { void select(option.id) }}
         >
           <span className="localDshMarketplace__choice" aria-hidden="true"><span /></span>
           <span className="localDshMarketplace__copy">
-            <strong>{t(option.title)}</strong>
+            <span className="localDshMarketplace__title">
+              <strong>{t(option.title)}</strong>
+              {option.url !== undefined && <a className="localDshMarketplace__details" href={option.url} target="_blank" rel="noreferrer" onClick={(event) => { event.stopPropagation() }}>{t('marketplace.details')}</a>}
+            </span>
             <span>{t(option.description)}</span>
           </span>
           {busy && <span className="localDshMarketplace__updating">{t('marketplace.updating')}</span>}
@@ -82,6 +89,7 @@ export function MarketplaceSection({ t }: { t: LocalDshTranslate }): JSX.Element
     <dialog
       ref={refreshDialog}
       className="localDshMarketplace__refreshDialog"
+      tabIndex={-1}
       aria-labelledby={refreshTitleId}
       aria-describedby={refreshDescriptionId}
       onClose={() => { setRefreshPrompt(false) }}

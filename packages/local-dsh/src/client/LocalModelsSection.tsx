@@ -127,7 +127,13 @@ function hardwareWarningText(model: ModelStatus, hardware: HardwareRecommendatio
   )
 }
 
-export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element {
+export function LocalModelsSection({
+  t,
+  showService = true,
+}: {
+  t: LocalDshTranslate
+  showService?: boolean
+}): JSX.Element {
   const [state, setState] = useState<LocalModelState | null>(null)
   const [pending, setPending] = useState<string | null>(null)
   const [error, setError] = useState<ErrorKey | null>(null)
@@ -188,7 +194,7 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
   }, [act, pending, state])
 
   return <section className="localDshModels">
-    <section className="localDshModels__service" aria-live="polite">
+    {showService && <section className="localDshModels__service" aria-live="polite">
       <div className="localDshModels__cardHead">
         <div>
           <h3>{t('service.title')}</h3>
@@ -214,7 +220,7 @@ export function LocalModelsSection({ t }: { t: LocalDshTranslate }): JSX.Element
         <p className="localDshModels__meta">{state === null ? t('status.reading') : inferenceText(state, t)}</p>
         <button className="localDshModels__secondary" disabled={pending !== null} onClick={() => { void load() }}>{t('refresh')}</button>
       </div>
-    </section>
+    </section>}
 
     {error !== null && <p className="localDshModels__error" role="alert">{t(error)}</p>}
 

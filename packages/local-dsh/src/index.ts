@@ -13,16 +13,21 @@ const PROVIDER_ID = 'local-llama'
 const LOCAL_API_KEY_ENV = 'LOCAL_DSH_LLAMA_API_KEY'
 const LLM_SETTINGS = settingsNamespace('llm-pi-ai')
 const LOCAL_DSH_SETTINGS = settingsNamespace('local-dsh')
-const ONBOARDING_VERSION = 1
+const ONBOARDING_VERSION = 2
 const MAX_BODY_BYTES = 64 * 1024
 const MODEL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/
 const MARKETPLACE_PATCH_START = '# Local DSH marketplace selection (managed)'
 const MARKETPLACE_PATCH_END = '# End Local DSH marketplace selection'
 
 type Marketplace = 'none' | 'dshmarket' | 'dsh-fish'
+type OnboardingStep = 'model-choice' | 'local-model' | 'marketplace'
+type StoredOnboardingStep = OnboardingStep | 'model'
+type OnboardingModelMode = 'unselected' | 'local' | 'external'
 
 interface LocalDshSettings {
   onboardingVersion: number
+  onboardingStep: StoredOnboardingStep
+  onboardingModelMode: OnboardingModelMode
   marketplace: Marketplace
   localInference: {
     enabled: boolean
@@ -32,6 +37,8 @@ interface LocalDshSettings {
 
 const LocalDshSettingsSchema: z<LocalDshSettings> = z.object({
   onboardingVersion: z.number().step(1).min(0).default(0),
+  onboardingStep: z.union(['model-choice', 'local-model', 'marketplace', 'model']).default('model-choice'),
+  onboardingModelMode: z.union(['unselected', 'local', 'external']).default('unselected'),
   marketplace: z.union(['none', 'dshmarket', 'dsh-fish']).default('none'),
   localInference: z.object({
     enabled: z.boolean().default(false),
@@ -140,6 +147,16 @@ function marketplaceFrom(body: Record<string, unknown>): Marketplace {
     return body.marketplace
   }
   throw new Error('marketplace is invalid')
+}
+
+function onboardingStepOf(config: LocalDshSettings): OnboardingStep {
+  // Version 1 completed the former, model-only flow. Keep those users on the
+  // newly added marketplace step until their persisted setting is migrated.
+  if (config.onboardingVersion === ONBOARDING_VERSION - 1) return 'marketplace'
+  if (config.onboardingStep === 'model') {
+    return config.onboardingModelMode === 'local' ? 'local-model' : 'model-choice'
+  }
+  return config.onboardingStep
 }
 
 function marketplacePatch(marketplace: Marketplace): string {
@@ -324,13 +341,6 @@ async function reconcileInference(
       return
     }
     await activateModel(ctx, status)
-    if (localSettings.get().onboardingVersion < ONBOARDING_VERSION) {
-      await ctx.agentDefaultModel.saveSelection({
-        provider: PROVIDER_ID,
-        model: status.modelAlias as string,
-      })
-      await localSettings.update({ onboardingVersion: ONBOARDING_VERSION })
-    }
   } catch (error) {
     await deactivateModel(ctx)
     throw error
@@ -360,6 +370,8 @@ async function synchronizeState(
     body: JSON.stringify({
       ...publicState,
       onboardingVersion: config.onboardingVersion,
+      onboardingStep: onboardingStepOf(config),
+      onboardingModelMode: config.onboardingModelMode,
       localInference: config.localInference,
       providerReady,
     }),
@@ -386,9 +398,29 @@ async function migrateLegacySettings(
   ) return
 
   await localSettings.update({
-    onboardingVersion: ONBOARDING_VERSION,
+    onboardingVersion: 0,
+    onboardingStep: 'marketplace',
+    onboardingModelMode: 'local',
     localInference: { enabled: true, modelId: legacyModelId },
   })
+}
+
+async function migrateOnboardingSettings(
+  localSettings: SettingsScope<LocalDshSettings>,
+): Promise<void> {
+  const config = localSettings.get()
+  if (config.onboardingVersion === ONBOARDING_VERSION - 1) {
+    const onboardingModelMode = config.localInference.enabled ? 'local' : 'external'
+    await localSettings.update({
+      onboardingVersion: 0,
+      onboardingStep: 'marketplace',
+      onboardingModelMode,
+    })
+    return
+  }
+  if (config.onboardingStep === 'model') {
+    await localSettings.update({ onboardingStep: onboardingStepOf(config) })
+  }
 }
 
 async function repairPendingRecommendedSelection(
@@ -397,6 +429,8 @@ async function repairPendingRecommendedSelection(
   const config = localSettings.get()
   if (
     config.onboardingVersion >= ONBOARDING_VERSION ||
+    onboardingStepOf(config) !== 'local-model' ||
+    config.onboardingModelMode !== 'local' ||
     !config.localInference.enabled ||
     config.localInference.modelId === undefined
   ) return
@@ -434,6 +468,11 @@ async function makeRunningModelDefault(ctx: Context, reply: BridgeReply): Promis
   await ctx.agentDefaultModel.saveSelection({ provider: PROVIDER_ID, model })
 }
 
+function runningModelIsReady(reply: BridgeReply): boolean {
+  const state = JSON.parse(reply.body) as { providerReady?: boolean; llama?: LlamaStatus }
+  return state.providerReady === true && state.llama?.modelAlias !== undefined
+}
+
 async function handle(
   ctx: Context,
   localSettings: SettingsScope<LocalDshSettings>,
@@ -458,6 +497,55 @@ async function handle(
     const marketplace = marketplaceFrom(body)
     await localSettings.update({ marketplace })
     await queueMarketplacePatch(marketplace)
+    forward(res, await stateReply(ctx, localSettings))
+    return
+  }
+  if (url.pathname === `${API_ROOT}/setup/marketplace`) {
+    const marketplace = marketplaceFrom(body)
+    await queueMarketplacePatch(marketplace)
+    await localSettings.update({ marketplace, onboardingVersion: ONBOARDING_VERSION })
+    forward(res, await stateReply(ctx, localSettings))
+    return
+  }
+  if (url.pathname === `${API_ROOT}/setup/previous`) {
+    const config = localSettings.get()
+    const step = onboardingStepOf(config)
+    if (step === 'model-choice') {
+      throw new ControlError('The onboarding is already on its first step')
+    }
+    await localSettings.update({
+      onboardingStep: step === 'local-model' || config.onboardingModelMode === 'external'
+        ? 'model-choice'
+        : 'local-model',
+    })
+    forward(res, await stateReply(ctx, localSettings))
+    return
+  }
+  if (url.pathname === `${API_ROOT}/setup/next`) {
+    const config = localSettings.get()
+    const step = onboardingStepOf(config)
+    if (step === 'marketplace') {
+      throw new ControlError('The onboarding is already on its final step')
+    }
+    if (config.onboardingModelMode === 'unselected') {
+      throw new ControlError('Choose a model option before continuing')
+    }
+    if (step === 'model-choice') {
+      await localSettings.update({
+        onboardingStep: config.onboardingModelMode === 'local' ? 'local-model' : 'marketplace',
+      })
+      forward(res, await stateReply(ctx, localSettings))
+      return
+    }
+    if (config.onboardingModelMode === 'local') {
+      await reconcile()
+      const reply = await stateReply(ctx, localSettings)
+      if (!runningModelIsReady(reply)) {
+        throw new ControlError('The local model must be ready before continuing')
+      }
+      await makeRunningModelDefault(ctx, reply)
+    }
+    await localSettings.update({ onboardingStep: 'marketplace' })
     forward(res, await stateReply(ctx, localSettings))
     return
   }
@@ -486,7 +574,8 @@ async function handle(
     const mode = setupModeFrom(body)
     if (mode === 'external') {
       await localSettings.update({
-        onboardingVersion: ONBOARDING_VERSION,
+        onboardingStep: 'model-choice',
+        onboardingModelMode: 'external',
         localInference: { enabled: false },
       })
       void reconcile().catch((error: unknown) => { ctx.logger.error(error) })
@@ -495,6 +584,8 @@ async function handle(
     }
 
     await localSettings.update({
+      onboardingStep: 'model-choice',
+      onboardingModelMode: 'local',
       localInference: {
         enabled: true,
       },
@@ -586,6 +677,7 @@ export function apply(ctx: Context): void {
   }), 'local-dsh-models: reconcile settings changes')
 
   void migrateLegacySettings(ctx, localSettings)
+    .then(() => migrateOnboardingSettings(localSettings))
     .then(() => repairPendingRecommendedSelection(localSettings))
     .then(() => queueMarketplacePatch(localSettings.get().marketplace))
     .then(reconcile)

@@ -50,7 +50,10 @@ export function AboutSection({ t }: { t: LocalDshTranslate }): JSX.Element {
   useEffect(() => {
     const dialog = dialogRef.current
     if (dialog === null) return
-    if (selectedDetail !== null && !dialog.open) dialog.showModal()
+    if (selectedDetail !== null && !dialog.open) {
+      dialog.showModal()
+      dialog.focus({ preventScroll: true })
+    }
     if (selectedDetail === null && dialog.open) dialog.close()
   }, [selectedDetail])
 
@@ -88,6 +91,7 @@ export function AboutSection({ t }: { t: LocalDshTranslate }): JSX.Element {
     <dialog
       ref={dialogRef}
       className="localDshAbout__licenseDialog"
+      tabIndex={-1}
       aria-labelledby={dialogTitleId}
       onClose={() => { setSelectedProject(null) }}
       onClick={(event) => {

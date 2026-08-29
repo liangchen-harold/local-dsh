@@ -280,7 +280,7 @@ export const styles = String.raw`
   line-height: 22px;
 }
 .localDshMarketplace header p,
-.localDshMarketplace__copy > span {
+.localDshMarketplace__copy > span:last-child {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
@@ -291,6 +291,7 @@ export const styles = String.raw`
 }
 .localDshMarketplace__option {
   width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 10px;
   padding: 12px 14px;
@@ -316,8 +317,8 @@ export const styles = String.raw`
   outline-offset: 2px;
 }
 .localDshMarketplace__option:disabled {
-  cursor: default;
   opacity: .62;
+  cursor: default;
 }
 .localDshMarketplace__choice {
   width: 16px;
@@ -352,6 +353,25 @@ export const styles = String.raw`
   font-size: 13px;
   font-weight: 500;
   line-height: 20px;
+}
+.localDshMarketplace__title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.localDshMarketplace__details {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.localDshMarketplace__details:hover {
+  color: var(--dsw-alias-brand-primary);
+}
+.localDshMarketplace__details:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
 }
 .localDshMarketplace__updating,
 .localDshMarketplace__error {
@@ -435,25 +455,35 @@ export const styles = String.raw`
 }
 
 .localDshOnboarding {
-  width: min(680px, calc(100vw - 32px));
+  box-sizing: border-box;
+  width: min(740px, calc(100vw - 32px));
   max-width: none;
-  max-height: calc(100vh - 32px);
+  height: min(620px, calc(100vh - 32px));
+  max-height: none;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 18px;
   padding: 0;
-  overflow: auto;
+  overflow: hidden;
   background: var(--dsw-alias-bg-module-platform);
   color: var(--dsw-alias-label-primary);
   box-shadow: 0 24px 72px rgba(0, 0, 0, .28);
+}
+.localDshOnboarding:focus,
+.localDshAbout__licenseDialog:focus,
+.localDshMarketplace__refreshDialog:focus {
+  outline: none;
 }
 .localDshOnboarding::backdrop {
   background: rgba(0, 0, 0, .48);
   backdrop-filter: blur(5px);
 }
 .localDshOnboarding__panel {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
   padding: 28px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   gap: 22px;
 }
 .localDshOnboarding header,
@@ -474,6 +504,11 @@ export const styles = String.raw`
   letter-spacing: .08em;
   text-transform: uppercase;
 }
+.localDshOnboarding__step {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
 .localDshOnboarding h2 {
   font-size: 22px;
   font-weight: 600;
@@ -485,6 +520,33 @@ export const styles = String.raw`
   font-size: 13px;
   line-height: 20px;
 }
+.localDshOnboarding__body {
+  box-sizing: border-box;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  border-radius: 12px;
+  padding: 16px 12px 16px 16px;
+  background: var(--dsw-alias-bg-layer-1);
+  background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 96%, var(--dsw-alias-label-primary));
+  scrollbar-color: var(--dsw-alias-border-l3) transparent;
+  scrollbar-width: thin;
+}
+.localDshOnboarding__body::-webkit-scrollbar {
+  width: 8px;
+}
+.localDshOnboarding__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.localDshOnboarding__body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--dsw-alias-border-l3);
+  background-clip: padding-box;
+}
 .localDshOnboarding__choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -495,20 +557,32 @@ export const styles = String.raw`
   flex-direction: column;
   gap: 18px;
 }
-.localDshOnboarding button.localDshOnboarding__back {
-  min-height: 34px;
-  align-self: flex-start;
-  border: 0;
-  border-radius: 17px;
-  padding: 0 12px;
+.localDshOnboarding__marketplace {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.localDshOnboarding__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.localDshOnboarding__actions button {
+  min-height: 36px;
+  border-radius: 18px;
+  padding: 0 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
 }
-.localDshOnboarding button.localDshOnboarding__back:hover {
-  color: var(--dsw-alias-label-primary);
+.localDshOnboarding__actions button.localDshOnboarding__primaryAction {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
 }
 .localDshOnboarding__choices button {
   min-height: 176px;
@@ -529,6 +603,10 @@ export const styles = String.raw`
 }
 .localDshOnboarding__choices button:hover:not(:disabled) {
   border-color: var(--dsw-alias-brand-primary);
+}
+.localDshOnboarding__choices button[aria-pressed="true"] {
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-bg-module-platform);
 }
 .localDshOnboarding__choices strong {
   margin-top: auto;

@@ -128,3 +128,5 @@ make dev             # 使用 staged runtime 启动，并监听插件源码热�
 
 真实启动验证还应请求 `/api/local-models/state` 并确认插件 client.js 返回 200。模型文件体积较大，
 普通代码检查不会自动触发模型下载。
+
+焦点管理：所有由 Local DSH 插件实现的弹窗和设置面板，初始焦点必须落在 `dialog[tabindex=-1]` 或 `role="dialog"[tabindex=-1]` 容器，禁止在打开或步骤切换时主动聚焦首个操作控件；仅在用户以 Tab 或方向键导航时显示 `:focus-visible` 焦点。

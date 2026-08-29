@@ -53,12 +53,16 @@ export interface LocalInferenceSettings {
 }
 
 export type Marketplace = 'none' | 'dshmarket' | 'dsh-fish'
+export type OnboardingStep = 'model-choice' | 'local-model' | 'marketplace'
+export type OnboardingModelMode = 'unselected' | 'local' | 'external'
 
 export interface LocalModelState {
   models: ModelStatus[]
   hardware: HardwareRecommendation
   llama: LlamaStatus
   onboardingVersion: number
+  onboardingStep: OnboardingStep
+  onboardingModelMode: OnboardingModelMode
   localInference: LocalInferenceSettings
   marketplace: Marketplace
   providerReady: boolean
