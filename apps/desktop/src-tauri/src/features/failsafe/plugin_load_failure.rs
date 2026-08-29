@@ -1,11 +1,23 @@
 use serde::Serialize;
 
+use crate::platform::dsh::types::DshRecovery;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginLoadFailure {
     pub entry_id: String,
     pub package_name: String,
     pub reason: String,
+}
+
+impl From<PluginLoadFailure> for DshRecovery {
+    fn from(failure: PluginLoadFailure) -> Self {
+        Self {
+            entry_id: failure.entry_id,
+            package_name: failure.package_name,
+            reason: failure.reason,
+        }
+    }
 }
 
 /// Reads a plugin-specific startup failure from one DSH launch attempt.

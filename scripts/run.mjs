@@ -963,7 +963,10 @@ async function dev() {
 async function check() {
   await buildPlugin({ check: true });
   await checkRuntime();
+  await run('cargo', ['fmt', '--manifest-path', join(tauriDir, 'Cargo.toml'), '--check'], { env: embeddedEnv() });
+  await run('cargo', ['clippy', '--manifest-path', join(tauriDir, 'Cargo.toml'), '--all-targets', '--', '-D', 'warnings'], { env: embeddedEnv() });
   await run('cargo', ['check', '--manifest-path', join(tauriDir, 'Cargo.toml')], { env: embeddedEnv() });
+  await run('cargo', ['test', '--manifest-path', join(tauriDir, 'Cargo.toml')], { env: embeddedEnv() });
 }
 
 async function clean(kind) {

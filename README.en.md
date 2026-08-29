@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://localdsh.com">Website</a> ·
   <a href="https://github.com/liangchen-harold/local-dsh/releases">Download for macOS</a> ·
-  <a href="./docs/runtime-packaging.md">Documentation</a>
+  <a href="./docs/README.md">Documentation</a>
 </p>
 
 Local DSH brings the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Agent Loop and local GGUF models into one desktop application. Node.js, pnpm, DSH, and llama.cpp are included, so the distributed app does not depend on a system runtime.
@@ -103,7 +103,7 @@ make build
 
 `make build` uses the Tag as the Local DSH version and fails before packaging when HEAD has no valid release Tag.
 
-Implementation details are documented in [Runtime Packaging](./docs/runtime-packaging.md) and [Local DSH Plugin](./docs/local-model-plugin.md).
+See the [project documentation](./docs/README.md) for architecture and migration plans; the code and tests are authoritative for implementation details.
 
 ## Friendly Links
 

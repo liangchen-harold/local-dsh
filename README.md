@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://localdsh.com">官方网站</a> ·
   <a href="https://github.com/liangchen-harold/local-dsh/releases">下载 macOS 版</a> ·
-  <a href="./docs/runtime-packaging.md">项目文档</a>
+  <a href="./docs/README.md">项目文档</a>
 </p>
 
 Local DSH 将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Agent Loop 与本地 GGUF 模型整合到一个桌面应用中。发行包内置 Node.js、pnpm、DSH 和 llama.cpp，不依赖系统运行环境。
@@ -103,7 +103,7 @@ make build
 
 `make build` 使用该 Tag 作为 Local DSH 版本；HEAD 没有有效发布 Tag 时，会在打包前失败。
 
-实现细节见[运行时打包设计](./docs/runtime-packaging.md)和 [Local DSH 插件设计](./docs/local-model-plugin.md)。
+架构约定与迁移计划见[项目文档](./docs/README.md)；具体实现以代码和测试为准。
 
 ## 友情链接
 

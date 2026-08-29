@@ -1,48 +1,49 @@
-mod control;
-mod diagnostics;
-mod dsh;
+mod app;
 mod error;
 mod features;
-mod locale;
-mod models;
-mod runtime;
+mod platform;
 
-use std::process::Command;
+use std::{process::Command, sync::Mutex};
 
-use dsh::{DshStatus, HostState};
 #[cfg(not(target_os = "windows"))]
 use tauri::{
     AppHandle, Runtime as TauriRuntime,
     menu::{AboutMetadata, HELP_SUBMENU_ID, Menu, MenuBuilder, SubmenuBuilder, WINDOW_SUBMENU_ID},
 };
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Manager, RunEvent, State, WindowEvent};
+
+use crate::app::control_bridge::ControlBridgeState;
+use crate::features::failsafe::FailsafeState;
+use crate::features::local_models::LocalModelsState;
+use crate::platform::dsh::{state::DshState, types::DshStatus};
+use crate::platform::runtime::{self, RuntimeState};
 
 #[tauri::command]
-fn dsh_status(state: tauri::State<'_, HostState>) -> DshStatus {
+fn dsh_status(state: State<'_, DshState>) -> DshStatus {
     state.status.lock().expect("DSH status poisoned").clone()
 }
 
 #[tauri::command]
 fn restart_dsh(app: tauri::AppHandle) -> DshStatus {
-    dsh::start_in_background(app.clone());
-    dsh_status(app.state::<HostState>())
+    app::startup::start_in_background(app.clone());
+    dsh_status(app.state::<DshState>())
 }
 
 #[tauri::command]
 fn recover_failed_plugin(app: tauri::AppHandle) -> Result<DshStatus, String> {
-    features::failsafe::recover_failed_plugin(app).map_err(|error| error.to_string())
+    app::startup::recover_failed_plugin(app).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn startup_locale() -> Option<locale::StartupLocale> {
-    locale::read_dsh_locale()
+fn startup_locale() -> Option<crate::platform::locale::StartupLocale> {
+    crate::platform::locale::read_dsh_locale()
 }
 
 #[tauri::command]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let result = open_external_url_inner(&url);
     if let Err(error) = &result {
-        diagnostics::record(&app, "external link", error);
+        crate::platform::diagnostics::record(&app, "external link", error);
     }
     result
 }
@@ -63,7 +64,7 @@ fn open_external_url_inner(value: &str) -> Result<(), String> {
 fn record_client_error(app: tauri::AppHandle, message: String) {
     const MAX_MESSAGE_LEN: usize = 8 * 1024;
     let message = message.chars().take(MAX_MESSAGE_LEN).collect::<String>();
-    diagnostics::record(&app, "webview", &message);
+    crate::platform::diagnostics::record(&app, "webview", &message);
 }
 
 #[cfg(target_os = "macos")]
@@ -178,7 +179,11 @@ fn application_menu<R: TauriRuntime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        .manage(HostState::default())
+        .manage(DshState::default())
+        .manage(RuntimeState::default())
+        .manage(LocalModelsState::default())
+        .manage(ControlBridgeState::default())
+        .manage(Mutex::new(FailsafeState::default()))
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, WindowEvent::CloseRequested { .. }) {
                 window.app_handle().exit(0);
@@ -193,13 +198,13 @@ pub fn run() {
             record_client_error,
         ])
         .setup(|app| {
-            diagnostics::record(app.handle(), "desktop", "Local DSH started");
+            crate::platform::diagnostics::record(app.handle(), "desktop", "Local DSH started");
             #[cfg(not(target_os = "windows"))]
             {
                 let menu = application_menu(app.handle())?;
                 app.set_menu(menu)?;
             }
-            dsh::start_in_background(app.handle().clone());
+            app::startup::start_in_background(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -207,7 +212,7 @@ pub fn run() {
 
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
-            dsh::stop_all(app);
+            app::lifecycle::stop_all(app);
         }
     });
 }

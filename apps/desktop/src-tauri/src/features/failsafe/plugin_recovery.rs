@@ -1,76 +1,21 @@
-use std::{process::Command, thread};
+use std::process::Command;
 
 use tauri::{AppHandle, Manager};
 
 use crate::{
-    dsh::{DshStatus, HostState},
     error::{AppError, AppResult},
-    runtime::safe_join,
+    platform::dsh::{home::dsh_home, process},
+    platform::runtime::{RuntimeState, safe_join},
 };
 
 use super::PluginLoadFailure;
 
-pub fn recover_failed_plugin(app: AppHandle) -> AppResult<DshStatus> {
-    let failure = {
-        let state = app.state::<HostState>();
-        let mut failsafe = state.failsafe.lock().expect("failsafe state poisoned");
-        if failsafe.recovery_in_progress {
-            return Err(AppError::Message("插件恢复已在进行中。".into()));
-        }
-        let failure = failsafe
-            .pending_plugin_recovery
-            .clone()
-            .ok_or_else(|| AppError::Message("没有可恢复的插件启动失败。".into()))?;
-        failsafe.recovery_in_progress = true;
-        failure
-    };
-
-    let status = DshStatus::new(
-        "recovering",
-        Some(format!("正在移除插件 {}…", failure.package_name)),
-    );
-    crate::dsh::set_status(&app, status.clone());
-
-    thread::spawn(move || {
-        let state = app.state::<HostState>();
-        let _lifecycle = state
-            .startup_lifecycle
-            .lock()
-            .expect("DSH startup lifecycle poisoned");
-        match remove_plugin(&app, &failure) {
-            Ok(()) => {
-                crate::diagnostics::record(
-                    &app,
-                    "plugin failsafe",
-                    &format!(
-                        "removed {} after startup load failure",
-                        failure.package_name
-                    ),
-                );
-                super::clear(&state.failsafe);
-                crate::dsh::start_and_report(&app);
-            }
-            Err(error) => {
-                let message = format!("无法移除插件 {}：{error}", failure.package_name);
-                crate::diagnostics::record(&app, "plugin failsafe", &message);
-                let mut failsafe = state.failsafe.lock().expect("failsafe state poisoned");
-                failsafe.recovery_in_progress = false;
-                failsafe.pending_plugin_recovery = Some(failure.clone());
-                drop(failsafe);
-                crate::dsh::set_status(
-                    &app,
-                    DshStatus::with_recovery("failed", Some(message), failure),
-                );
-            }
-        }
-    });
-
-    Ok(status)
-}
-
-fn remove_plugin(app: &AppHandle, failure: &PluginLoadFailure) -> AppResult<()> {
+/// 移除一个已失败的插件（failsafe 的纯领域能力）。
+///
+/// 用户确认后的完整恢复编排（状态上报、线程、重启 DSH）由 `app` 层驱动。
+pub fn remove_failed_plugin(app: &AppHandle, failure: &PluginLoadFailure) -> AppResult<()> {
     let runtime = app
-        .state::<HostState>()
+        .state::<RuntimeState>()
         .runtime
         .lock()
         .expect("runtime state poisoned")
@@ -89,9 +34,9 @@ fn remove_plugin(app: &AppHandle, failure: &PluginLoadFailure) -> AppResult<()> 
         .arg("remove")
         .arg("--")
         .arg(&failure.package_name)
-        .env("DSH_HOME", crate::models::dsh_home()?)
-        .env("PATH", crate::dsh::prepend_path(runtime.root.join("bin"))?);
-    crate::dsh::hide_console(&mut command);
+        .env("DSH_HOME", dsh_home()?)
+        .env("PATH", process::prepend_path(runtime.root.join("bin"))?);
+    process::hide_console(&mut command);
     let output = command
         .output()
         .map_err(|error| AppError::io("remove failed DSH plugin", &node, error))?;

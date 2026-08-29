@@ -4,7 +4,7 @@ mod plugin_recovery;
 use std::sync::Mutex;
 
 pub use plugin_load_failure::{PluginLoadFailure, detect_plugin_load_failure};
-pub use plugin_recovery::recover_failed_plugin;
+pub use plugin_recovery::remove_failed_plugin;
 
 #[derive(Default)]
 pub struct FailsafeState {

@@ -1,0 +1,250 @@
+use std::{
+    io::Read,
+    net::TcpListener,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+use tiny_http::{Header, Request, Response, Server, StatusCode};
+
+use crate::{
+    error::{AppError, AppResult},
+    features::local_models::{self, HardwareRecommendation, LlamaStatus, ModelStatus},
+    platform::dsh::profile::{self, Marketplace},
+    platform::runtime::{self, RuntimeState},
+};
+
+const MAX_BODY_BYTES: u64 = 64 * 1024;
+
+#[derive(Clone)]
+pub struct ControlBridge {
+    pub url: String,
+    pub token: String,
+    stop: Arc<AtomicBool>,
+}
+
+impl ControlBridge {
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Control Bridge 的地址、token 与停止信号，由 `lib.rs` 注册。
+#[derive(Default)]
+pub struct ControlBridgeState {
+    pub control_bridge: Mutex<Option<ControlBridge>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ControlState {
+    models: Vec<ModelStatus>,
+    hardware: HardwareRecommendation,
+    llama: LlamaStatus,
+    legacy_selected_model_id: Option<String>,
+    versions: ControlVersions,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ControlVersions {
+    local_dsh: &'static str,
+    dsh: String,
+    llama_cpp: String,
+    node: String,
+    pnpm: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelRequest {
+    model_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MarketplaceRequest {
+    marketplace: Marketplace,
+}
+
+pub fn ensure_started(app: &AppHandle) -> AppResult<ControlBridge> {
+    let state = app.state::<ControlBridgeState>();
+    let mut slot = state
+        .control_bridge
+        .lock()
+        .expect("control bridge state poisoned");
+    if let Some(bridge) = slot.as_ref() {
+        return Ok(bridge.clone());
+    }
+
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|error| AppError::Message(format!("bind Local DSH control bridge: {error}")))?;
+    let address = listener
+        .local_addr()
+        .map_err(|error| AppError::Message(format!("read control bridge address: {error}")))?;
+    let server = Server::from_listener(listener, None)
+        .map_err(|error| AppError::Message(format!("start Local DSH control bridge: {error}")))?;
+    let token = crate::platform::rand::random_token("control bridge")?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let bridge = ControlBridge {
+        url: format!("http://{address}"),
+        token: token.clone(),
+        stop: stop.clone(),
+    };
+    let app = app.clone();
+    thread::spawn(move || serve(app, server, token, stop));
+    *slot = Some(bridge.clone());
+    Ok(bridge)
+}
+
+fn serve(app: AppHandle, server: Server, token: String, stop: Arc<AtomicBool>) {
+    while !stop.load(Ordering::Relaxed) {
+        match server.recv_timeout(Duration::from_millis(250)) {
+            Ok(Some(request)) => {
+                let app = app.clone();
+                let token = token.clone();
+                thread::spawn(move || handle(&app, request, &token));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("Local DSH control bridge stopped: {error}");
+                break;
+            }
+        }
+    }
+}
+
+fn handle(app: &AppHandle, mut request: Request, token: &str) {
+    let authorized = request
+        .headers()
+        .iter()
+        .find(|header| header.field.equiv("Authorization"))
+        .is_some_and(|header| header.value.as_str() == format!("Bearer {token}"));
+    if !authorized {
+        respond_json(
+            request,
+            401,
+            &serde_json::json!({ "error": "unauthorized" }),
+        );
+        return;
+    }
+
+    let method = request.method().as_str().to_owned();
+    let path = request
+        .url()
+        .split('?')
+        .next()
+        .unwrap_or(request.url())
+        .to_owned();
+    let result = dispatch(app, &mut request, &method, &path);
+    match result {
+        Ok((status, value)) => respond_json(request, status, &value),
+        Err(error) => {
+            let code = match &error {
+                AppError::LlamaOwnerConflict => Some("llama_owner_conflict"),
+                _ => None,
+            };
+            respond_json(
+                request,
+                400,
+                &serde_json::json!({ "error": error.to_string(), "code": code }),
+            )
+        }
+    }
+}
+
+fn dispatch(
+    app: &AppHandle,
+    request: &mut Request,
+    method: &str,
+    path: &str,
+) -> AppResult<(u16, serde_json::Value)> {
+    match (method, path) {
+        ("GET", "/v1/state") => {
+            let runtime = app
+                .state::<RuntimeState>()
+                .runtime
+                .lock()
+                .expect("runtime state poisoned")
+                .clone()
+                .ok_or_else(|| AppError::Message("Local DSH runtime is unavailable".into()))?;
+            let catalog = local_models::model_catalog(app)?;
+            let state = ControlState {
+                models: catalog.models,
+                hardware: catalog.hardware,
+                llama: local_models::llama_status(app),
+                legacy_selected_model_id: local_models::legacy_selected_model_id(),
+                versions: ControlVersions {
+                    local_dsh: runtime::APP_BUILD_VERSION,
+                    dsh: runtime.manifest.versions.dsh,
+                    llama_cpp: runtime.manifest.versions.llama_cpp,
+                    node: runtime.manifest.versions.node,
+                    pnpm: runtime.manifest.versions.pnpm,
+                },
+            };
+            Ok((200, serde_json::to_value(state)?))
+        }
+        ("POST", "/v1/models/download") => {
+            let body: ModelRequest = read_json(request)?;
+            local_models::start_model_download(app, body.model_id)?;
+            Ok((202, serde_json::json!({ "ok": true })))
+        }
+        ("POST", "/v1/models/download/cancel") => {
+            let body: ModelRequest = read_json(request)?;
+            local_models::cancel_model_download(app, &body.model_id);
+            Ok((200, serde_json::json!({ "ok": true })))
+        }
+        ("POST", "/v1/llama/ensure") => {
+            let body: ModelRequest = read_json(request)?;
+            Ok((
+                200,
+                serde_json::to_value(local_models::ensure_llama(app, &body.model_id)?)?,
+            ))
+        }
+        ("POST", "/v1/llama/stop") => {
+            local_models::shutdown_llama(app);
+            Ok((200, serde_json::to_value(local_models::llama_status(app))?))
+        }
+        ("POST", "/v1/marketplace") => {
+            let body: MarketplaceRequest = read_json(request)?;
+            profile::set_marketplace(body.marketplace)?;
+            Ok((200, serde_json::json!({ "ok": true })))
+        }
+        _ => Ok((404, serde_json::json!({ "error": "not found" }))),
+    }
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(request: &mut Request) -> AppResult<T> {
+    let mut data = Vec::new();
+    request
+        .as_reader()
+        .take(MAX_BODY_BYTES + 1)
+        .read_to_end(&mut data)
+        .map_err(|error| AppError::Message(format!("read control request: {error}")))?;
+    if data.len() as u64 > MAX_BODY_BYTES {
+        return Err(AppError::Message(
+            "control request body is too large".into(),
+        ));
+    }
+    Ok(serde_json::from_slice(&data)?)
+}
+
+fn respond_json(request: Request, status: u16, value: &serde_json::Value) {
+    let data = serde_json::to_vec(value)
+        .unwrap_or_else(|_| b"{\"error\":\"serialization failed\"}".to_vec());
+    let content_type = Header::from_bytes(
+        b"content-type".as_slice(),
+        b"application/json; charset=utf-8".as_slice(),
+    )
+    .expect("static content-type header is valid");
+    let response = Response::from_data(data)
+        .with_status_code(StatusCode(status))
+        .with_header(content_type);
+    let _ = request.respond(response);
+}
