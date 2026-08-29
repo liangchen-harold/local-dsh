@@ -1,9 +1,9 @@
 import { readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { settingsNamespace, type SettingsScope } from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
@@ -166,9 +166,7 @@ function marketplacePatch(marketplace: Marketplace): string {
 }
 
 async function synchronizeMarketplacePatch(marketplace: Marketplace): Promise<void> {
-  const home = process.env.DSH_HOME
-  if (home === undefined || home.length === 0) throw new Error('DSH_HOME is unavailable')
-  const path = join(home, 'profiles', 'local-dsh', 'cordis.patch.yml')
+  const path = dshHomePath('profiles', 'local-dsh', 'cordis.patch.yml')
   let current: string
   try {
     current = await readFile(path, 'utf8')
