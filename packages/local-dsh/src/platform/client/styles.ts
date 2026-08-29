@@ -1,4 +1,7 @@
 export const styles = String.raw`
+html, body {
+  overscroll-behavior: none;
+}
 .localDshSection {
   max-width: 760px;
   color: var(--dsw-alias-label-primary);
