@@ -2,6 +2,7 @@ mod control;
 mod diagnostics;
 mod dsh;
 mod error;
+mod features;
 mod locale;
 mod models;
 mod runtime;
@@ -25,6 +26,11 @@ fn dsh_status(state: tauri::State<'_, HostState>) -> DshStatus {
 fn restart_dsh(app: tauri::AppHandle) -> DshStatus {
     dsh::start_in_background(app.clone());
     dsh_status(app.state::<HostState>())
+}
+
+#[tauri::command]
+fn recover_failed_plugin(app: tauri::AppHandle) -> Result<DshStatus, String> {
+    features::failsafe::recover_failed_plugin(app).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -181,6 +187,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             dsh_status,
             restart_dsh,
+            recover_failed_plugin,
             startup_locale,
             open_external_url,
             record_client_error,

@@ -38,6 +38,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "dsh_status",
             "restart_dsh",
+            "recover_failed_plugin",
             "startup_locale",
             "open_external_url",
             "record_client_error",

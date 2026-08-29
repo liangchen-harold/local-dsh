@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
+    io::ErrorKind,
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -17,15 +18,21 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     control::ControlBridge,
     error::{AppError, AppResult},
+    features::failsafe::{self, PluginLoadFailure},
     models::DownloadProgress,
     runtime::{InstalledRuntime, safe_join},
 };
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DshStatus {
     pub state: String,
     pub message: Option<String>,
     pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<PluginLoadFailure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub startup_log: Option<String>,
 }
 
 impl DshStatus {
@@ -34,6 +41,36 @@ impl DshStatus {
             state: state.into(),
             message: message.into(),
             url: None,
+            recovery: None,
+            startup_log: None,
+        }
+    }
+
+    pub fn with_recovery(
+        state: &str,
+        message: impl Into<Option<String>>,
+        recovery: PluginLoadFailure,
+    ) -> Self {
+        Self {
+            state: state.into(),
+            message: message.into(),
+            url: None,
+            recovery: Some(recovery),
+            startup_log: None,
+        }
+    }
+
+    pub fn with_startup_log(
+        state: &str,
+        message: impl Into<Option<String>>,
+        startup_log: String,
+    ) -> Self {
+        Self {
+            state: state.into(),
+            message: message.into(),
+            url: None,
+            recovery: None,
+            startup_log: Some(startup_log),
         }
     }
 }
@@ -42,6 +79,8 @@ pub struct HostState {
     pub status: Mutex<DshStatus>,
     pub runtime: Mutex<Option<InstalledRuntime>>,
     pub dsh_child: Mutex<Option<Child>>,
+    pub startup_lifecycle: Mutex<()>,
+    pub failsafe: Mutex<failsafe::FailsafeState>,
     pub llama_child: Mutex<Option<Child>>,
     pub llama_lifecycle: Mutex<()>,
     pub llama_lease_lock: Mutex<Option<fs::File>>,
@@ -58,6 +97,8 @@ impl Default for HostState {
             status: Mutex::new(DshStatus::new("preparing", None)),
             runtime: Mutex::new(None),
             dsh_child: Mutex::new(None),
+            startup_lifecycle: Mutex::new(()),
+            failsafe: Mutex::new(failsafe::FailsafeState::default()),
             llama_child: Mutex::new(None),
             llama_lifecycle: Mutex::new(()),
             llama_lease_lock: Mutex::new(None),
@@ -80,14 +121,89 @@ impl Default for HostState {
 pub fn start_in_background(app: AppHandle) {
     set_status(&app, DshStatus::new("preparing", None));
     thread::spawn(move || {
-        if let Err(error) = start(&app) {
-            crate::diagnostics::record(&app, "DSH startup", &error.to_string());
-            set_status(&app, DshStatus::new("failed", Some(error.to_string())));
-        }
+        let state = app.state::<HostState>();
+        let _lifecycle = state
+            .startup_lifecycle
+            .lock()
+            .expect("DSH startup lifecycle poisoned");
+        start_and_report(&app);
     });
 }
 
-pub fn start(app: &AppHandle) -> AppResult<()> {
+pub(crate) fn start_and_report(app: &AppHandle) {
+    if let Err(error) = start(app) {
+        crate::diagnostics::record(app, "DSH startup", &error.to_string());
+        match error {
+            StartupError::DshFailed {
+                message,
+                startup_log: _,
+                plugin_failure: Some(failure),
+            } => {
+                let state = app.state::<HostState>();
+                let mut pending = state.failsafe.lock().expect("failsafe state poisoned");
+                if !pending.recovery_in_progress {
+                    pending.pending_plugin_recovery = Some(failure.clone());
+                }
+                drop(pending);
+                set_status(
+                    app,
+                    DshStatus::with_recovery("failed", Some(message), failure),
+                );
+            }
+            StartupError::DshFailed {
+                message,
+                startup_log,
+                plugin_failure: None,
+            } => set_status(
+                app,
+                DshStatus::with_startup_log(
+                    "failed",
+                    Some(message),
+                    startup_report_with_profile_context(startup_log),
+                ),
+            ),
+            error => {
+                let message = error.to_string();
+                set_status(
+                    app,
+                    DshStatus::with_startup_log(
+                        "failed",
+                        Some(message.clone()),
+                        startup_report_with_profile_context(message),
+                    ),
+                );
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+enum StartupError {
+    Other(AppError),
+    DshFailed {
+        message: String,
+        startup_log: String,
+        plugin_failure: Option<PluginLoadFailure>,
+    },
+}
+
+impl From<AppError> for StartupError {
+    fn from(error: AppError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl std::fmt::Display for StartupError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Other(error) => error.fmt(formatter),
+            Self::DshFailed { message, .. } => formatter.write_str(message),
+        }
+    }
+}
+
+fn start(app: &AppHandle) -> Result<(), StartupError> {
+    failsafe::clear(&app.state::<HostState>().failsafe);
     stop_dsh(app);
     let app_data = app
         .path()
@@ -114,6 +230,11 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
     fs::create_dir_all(&logs)
         .map_err(|error| AppError::io("create log directory", &logs, error))?;
     let log_path = logs.join("dsh.log");
+    let log_offset = match fs::metadata(&log_path) {
+        Ok(metadata) => metadata.len(),
+        Err(error) if error.kind() == ErrorKind::NotFound => 0,
+        Err(error) => return Err(AppError::io("inspect DSH log", &log_path, error).into()),
+    };
     let stdout = OpenOptions::new()
         .create(true)
         .append(true)
@@ -155,11 +276,38 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
     *state.dsh_child.lock().expect("DSH child state poisoned") = Some(child);
 
     let url = format!("http://127.0.0.1:{port}");
-    wait_until_ready(app, &url, &log_path)?;
+    let ready_wait = wait_until_ready(app, &url, &log_path)?;
+    match ready_wait {
+        ReadyWait::Ready => {}
+        outcome @ (ReadyWait::Exited | ReadyWait::TimedOut) => {
+            let startup_log = truncate_startup_log(read_log_since(&log_path, log_offset)?);
+            let exited = matches!(outcome, ReadyWait::Exited);
+            let message = if exited {
+                format!(
+                    "DSH exited before becoming ready; see {}",
+                    log_path.display()
+                )
+            } else {
+                format!(
+                    "DSH did not become ready within 60 seconds; see {}",
+                    log_path.display()
+                )
+            };
+            return Err(StartupError::DshFailed {
+                message,
+                plugin_failure: exited
+                    .then(|| failsafe::detect_plugin_load_failure(&startup_log))
+                    .flatten(),
+                startup_log,
+            });
+        }
+    }
     let ready = DshStatus {
         state: "ready".into(),
         message: None,
         url: Some(url.clone()),
+        recovery: None,
+        startup_log: None,
     };
     set_status(app, ready);
     navigate(app.get_webview_window("main"), &url)?;
@@ -463,7 +611,13 @@ fn write_json_atomically(path: &Path, value: &Value) -> AppResult<()> {
     Ok(())
 }
 
-fn wait_until_ready(app: &AppHandle, url: &str, log_path: &Path) -> AppResult<()> {
+enum ReadyWait {
+    Ready,
+    Exited,
+    TimedOut,
+}
+
+fn wait_until_ready(app: &AppHandle, url: &str, log_path: &Path) -> AppResult<ReadyWait> {
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(1))
@@ -481,24 +635,76 @@ fn wait_until_ready(app: &AppHandle, url: &str, log_path: &Path) -> AppResult<()
             }
         };
         if exited {
-            return Err(AppError::Message(format!(
-                "DSH exited before becoming ready; see {}",
-                log_path.display()
-            )));
+            return Ok(ReadyWait::Exited);
         }
         if client
             .get(url)
             .send()
             .is_ok_and(|response| response.status().is_success())
         {
-            return Ok(());
+            return Ok(ReadyWait::Ready);
         }
         thread::sleep(Duration::from_millis(500));
     }
-    Err(AppError::Message(format!(
-        "DSH did not become ready within 60 seconds; see {}",
-        log_path.display()
-    )))
+    Ok(ReadyWait::TimedOut)
+}
+
+fn read_log_since(path: &Path, offset: u64) -> AppResult<String> {
+    let contents = fs::read(path).map_err(|error| AppError::io("read DSH log", path, error))?;
+    let offset = usize::try_from(offset)
+        .unwrap_or(contents.len())
+        .min(contents.len());
+    Ok(String::from_utf8_lossy(&contents[offset..]).into_owned())
+}
+
+fn truncate_startup_log(log: String) -> String {
+    const MAX_LOG_LENGTH: usize = 64 * 1024;
+    if log.len() <= MAX_LOG_LENGTH {
+        return log;
+    }
+    let mut start = log.len() - MAX_LOG_LENGTH;
+    while !log.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("… earlier startup output omitted\n{}", &log[start..])
+}
+
+fn startup_report_with_profile_context(mut report: String) -> String {
+    const MAX_PROFILE_FILE_LENGTH: usize = 32 * 1024;
+    let profile = match crate::models::dsh_home() {
+        Ok(home) => home.join("profiles").join("local-dsh"),
+        Err(error) => {
+            report.push_str(&format!(
+                "\n\n--- Local DSH profile files ---\n<cannot resolve DSH_HOME: {error}>"
+            ));
+            return report;
+        }
+    };
+
+    for file_name in ["cordis.yml", "cordis.patch.yml", "package.json"] {
+        let path = profile.join(file_name);
+        report.push_str(&format!("\n\n--- {} ---\n", path.display()));
+        match fs::read(&path) {
+            Ok(contents) => report.push_str(&truncate_profile_file(
+                String::from_utf8_lossy(&contents).into_owned(),
+                MAX_PROFILE_FILE_LENGTH,
+            )),
+            Err(error) if error.kind() == ErrorKind::NotFound => report.push_str("<not found>"),
+            Err(error) => report.push_str(&format!("<cannot read file: {error}>")),
+        }
+    }
+    report
+}
+
+fn truncate_profile_file(contents: String, max_length: usize) -> String {
+    if contents.len() <= max_length {
+        return contents;
+    }
+    let mut end = max_length;
+    while !contents.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n… file output omitted", &contents[..end])
 }
 
 fn reserve_port() -> AppResult<u16> {
@@ -512,7 +718,7 @@ fn reserve_port() -> AppResult<u16> {
     Ok(port)
 }
 
-fn prepend_path(directory: PathBuf) -> AppResult<std::ffi::OsString> {
+pub(crate) fn prepend_path(directory: PathBuf) -> AppResult<std::ffi::OsString> {
     let mut paths = vec![directory];
     if let Some(current) = std::env::var_os("PATH") {
         paths.extend(std::env::split_paths(&current));
@@ -530,7 +736,7 @@ fn navigate(window: Option<WebviewWindow>, url: &str) -> AppResult<()> {
         .map_err(|error| AppError::Message(format!("open DSH: {error}")))
 }
 
-fn set_status(app: &AppHandle, status: DshStatus) {
+pub(crate) fn set_status(app: &AppHandle, status: DshStatus) {
     let state = app.state::<HostState>();
     *state.status.lock().expect("DSH status poisoned") = status.clone();
     let _ = app.emit("dsh-status", &status);
@@ -573,10 +779,10 @@ fn stop_dsh(app: &AppHandle) {
 }
 
 #[cfg(windows)]
-fn hide_console(command: &mut Command) {
+pub(crate) fn hide_console(command: &mut Command) {
     use std::os::windows::process::CommandExt;
     command.creation_flags(0x0800_0000);
 }
 
 #[cfg(not(windows))]
-fn hide_console(_command: &mut Command) {}
+pub(crate) fn hide_console(_command: &mut Command) {}

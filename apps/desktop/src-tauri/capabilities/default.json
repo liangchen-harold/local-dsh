@@ -10,6 +10,7 @@
     "core:default",
     "allow-dsh-status",
     "allow-restart-dsh",
+    "allow-recover-failed-plugin",
     "allow-startup-locale",
     "allow-open-external-url",
     "allow-record-client-error"

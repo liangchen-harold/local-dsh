@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Local DSH</title>
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./features/failsafe/recovery-dialog.css" />
   </head>
   <body>
     <main>
@@ -13,6 +14,23 @@
       <p id="detail" class="detail"></p>
       <button id="retry" hidden></button>
     </main>
+    <dialog id="plugin-recovery" class="failsafe-recovery" tabindex="-1" aria-labelledby="plugin-recovery-message" aria-describedby="plugin-recovery-question">
+      <p id="plugin-recovery-message">
+        <span id="plugin-recovery-prefix"></span><code id="plugin-recovery-package"></code><span id="plugin-recovery-suffix"></span>
+      </p>
+      <p id="plugin-recovery-question"></p>
+      <div class="failsafe-recovery-actions">
+        <button id="plugin-recovery-cancel" data-variant="secondary" type="button"></button>
+        <button id="plugin-recovery-confirm" type="button"></button>
+      </div>
+    </dialog>
+    <dialog id="startup-log" class="failsafe-startup-log" tabindex="-1" aria-labelledby="startup-log-prompt">
+      <p id="startup-log-prompt"></p>
+      <pre id="startup-log-content"></pre>
+      <div class="failsafe-startup-log-actions">
+        <button id="startup-log-report" type="button"></button>
+      </div>
+    </dialog>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

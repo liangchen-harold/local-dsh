@@ -1,0 +1,98 @@
+.failsafe-recovery {
+  width: min(25rem, calc(100vw - 2.5rem));
+  padding: 1.45rem;
+  border: 1px solid #2f3d54;
+  border-radius: 1rem;
+  color: #e8eef7;
+  background: #151c28;
+  box-shadow: 0 1.25rem 4rem rgba(0, 0, 0, 0.45);
+}
+
+.failsafe-startup-log {
+  width: min(48rem, calc(100vw - 2.5rem));
+  padding: 1.45rem;
+  border: 1px solid #2f3d54;
+  border-radius: 1rem;
+  color: #e8eef7;
+  background: #151c28;
+  box-shadow: 0 1.25rem 4rem rgba(0, 0, 0, 0.45);
+}
+
+.failsafe-recovery:focus,
+.failsafe-startup-log:focus {
+  outline: none;
+}
+
+.failsafe-recovery::backdrop,
+.failsafe-startup-log::backdrop {
+  background: rgba(3, 6, 11, 0.62);
+}
+
+.failsafe-recovery p {
+  margin: 0;
+  color: #c8d3e3;
+  line-height: 1.6;
+}
+
+.failsafe-recovery p + p {
+  margin-top: 0.72rem;
+}
+
+.failsafe-recovery code {
+  padding: 0.08rem 0.3rem;
+  border-radius: 0.3rem;
+  color: #edf3ff;
+  background: #202a3b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.failsafe-recovery-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1.4rem;
+}
+
+.failsafe-recovery-actions button {
+  min-width: 4.5rem;
+}
+
+.failsafe-recovery-actions button[data-variant="secondary"] {
+  border-color: #3d4a5f;
+  color: #c8d3e3;
+  background: transparent;
+}
+
+.failsafe-startup-log p {
+  margin: 0;
+  color: #c8d3e3;
+  line-height: 1.6;
+}
+
+.failsafe-startup-log pre {
+  max-height: min(32rem, 52vh);
+  margin: 0.9rem 0 0;
+  padding: 0.9rem;
+  overflow: auto;
+  border: 1px solid #2d394d;
+  border-radius: 0.55rem;
+  color: #c8d3e3;
+  background: #0e141e;
+  font: 0.76rem/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.failsafe-startup-log-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1.15rem;
+}
+
+.failsafe-recovery button:focus-visible,
+.failsafe-startup-log button:focus-visible {
+  outline: 2px solid #8ba8ff;
+  outline-offset: 2px;
+}
