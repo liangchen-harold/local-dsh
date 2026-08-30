@@ -7,7 +7,7 @@ BUILD_DIR := $(CURDIR)/.build
 DESKTOP_DIR := apps/desktop
 RUNTIME_SOURCE_DIR := $(DESKTOP_DIR)/packaging/runtime
 TARGET_PLATFORM ?= $(shell bash scripts/detect-target.sh)
-RUNTIME_EDITION ?= lite
+RUNTIME_EDITION ?= $(if $(filter darwin-%,$(TARGET_PLATFORM)),full,lite)
 TOOLS_DIR := $(BUILD_DIR)/tools/$(TARGET_PLATFORM)
 NODE := $(TOOLS_DIR)/node/bin/node
 ifeq ($(findstring win32-,$(TARGET_PLATFORM)),win32-)
@@ -119,7 +119,7 @@ website-dmg: release-version-check ## 将已公证 DMG 复制到网站静态资�
 	@$(RUN) website-dmg
 
 build: export LOCAL_DSH_RELEASE_BUILD := 1
-build: $(BUILD_RELEASE_CHECK_TARGET) $(BUILD_RUNTIME_TARGET) dep ## 构建当前平台的精简版分发产物（默认）
+build: $(BUILD_RELEASE_CHECK_TARGET) $(BUILD_RUNTIME_TARGET) dep ## 按平台默认 edition 构建分发产物
 	@$(RUN) tauri build $(TAURI_BUILD_ARGS)
 ifneq ($(findstring darwin-,$(TARGET_PLATFORM)),)
 	@$(RUN) dmg-notarize

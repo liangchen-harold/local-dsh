@@ -34,7 +34,7 @@ if (targetIndex >= 0) args.splice(targetIndex, 2);
 const editionIndex = args.indexOf('--edition');
 const runtimeEdition = editionIndex >= 0
   ? args[editionIndex + 1]
-  : target.startsWith('win32-') ? 'lite' : 'full';
+  : target.startsWith('darwin-') ? 'full' : 'lite';
 if (editionIndex >= 0) args.splice(editionIndex, 2);
 if (!['lite', 'full'].includes(runtimeEdition)) {
   throw new Error(`runtime edition must be lite or full, received ${runtimeEdition || '(empty)'}`);

@@ -121,8 +121,8 @@ DSH Home 是 DSH 定义的平台契约，不是 Local DSH 自己发明的路径�
 - `runtimeEdition=full` 表示完整版，包含当前平台唯一支持的 llama.cpp 实现；
 - 当前发行矩阵固定为 macOS 使用 Metal、Linux 与 Windows 使用 CUDA，不在 manifest、Bridge 或
   UI 中重复记录 backend；只有未来同一平台同时发布多种实现时才引入新的区分维度；
-- Windows x64 只发布精简版与 CUDA 12 版，不再发布 CPU 版；Linux 可以使用同一 edition 机制
-  发布精简版，而不增加平台特判；
+- Windows x64 只发布精简版与 CUDA 12 版，不再发布 CPU 版；Linux 使用同一 edition 机制发布
+  精简版与完整版；
 - llama staging、payload、archive、runtime ID 与最终产物名按 edition 隔离；
 - 下载缓存与 pnpm 内容寻址缓存可以共享，但同一平台的两个 edition 必须串行构建。
 
@@ -156,5 +156,6 @@ DSH 插件加载后由 Local Models reconciliation 根据能力决定是否确�
 
 Windows 对应产物为 `Local DSH_<version>_lite_x86.exe` 与
 `Local DSH_<version>_x86.exe`。完整版内置 CUDA 12.4、CPU fallback、cudart 与
-cuBLAS，要求 NVIDIA 驱动 551.61 或更高版本。`make build` 默认只构建精简版，
-`make build-full` 只构建完整版，`make build-all` 在 Windows x64 上按顺序构建两个产物。
+cuBLAS，要求 NVIDIA 驱动 551.61 或更高版本。`make build` 在 macOS 默认构建完整版，在 Windows
+和 Linux 默认构建精简版；`make build-full` 显式构建完整版，`make build-all` 在 Windows x64 上
+按顺序构建两个产物。
