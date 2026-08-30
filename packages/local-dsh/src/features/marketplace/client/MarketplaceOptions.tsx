@@ -38,26 +38,33 @@ export function MarketplaceOptions({
     {MARKETPLACE_OPTIONS.map((option) => {
       const isSelected = option.id === selected
       const busy = pending === option.id
-      return <button
-        type="button"
+      const selectionDisabled = disabled || (disableSelected && isSelected)
+      return <div
         key={option.id}
         className="localDshMarketplace__option"
-        role="radio"
-        aria-checked={isSelected}
         data-selected={isSelected}
-        disabled={disabled || (disableSelected && isSelected)}
-        onClick={() => { onSelect(option.id) }}
+        data-disabled={disabled}
+        data-selectable={!selectionDisabled}
       >
+        <button
+          type="button"
+          className="localDshMarketplace__optionControl"
+          role="radio"
+          aria-label={t(option.title)}
+          aria-checked={isSelected}
+          disabled={selectionDisabled}
+          onClick={() => { onSelect(option.id) }}
+        />
         <span className="localDshMarketplace__choice" aria-hidden="true"><span /></span>
         <span className="localDshMarketplace__copy">
           <span className="localDshMarketplace__title">
             <strong>{t(option.title)}</strong>
-            {option.url !== undefined && <a className="localDshMarketplace__details" href={option.url} target="_blank" rel="noreferrer" onClick={(event) => { event.stopPropagation() }}>{t('marketplace.details')}</a>}
+            {option.url !== undefined && <a className="localDshMarketplace__details" href={option.url} target="_blank" rel="noreferrer">{t('marketplace.details')}</a>}
           </span>
           <span>{t(option.description)}</span>
         </span>
         {showPending && busy && <span className="localDshMarketplace__updating">{t('marketplace.updating')}</span>}
-      </button>
+      </div>
     })}
   </div>
 }

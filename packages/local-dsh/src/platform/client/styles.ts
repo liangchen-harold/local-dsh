@@ -293,6 +293,7 @@ html, body {
   gap: 8px;
 }
 .localDshMarketplace__option {
+  position: relative;
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--dsw-alias-border-l2);
@@ -305,25 +306,40 @@ html, body {
   color: var(--dsw-alias-label-primary);
   font: inherit;
   text-align: left;
-  cursor: pointer;
   transition: border-color .16s ease, background-color .16s ease;
 }
-.localDshMarketplace__option:hover:not(:disabled) {
+.localDshMarketplace__option[data-selectable="true"]:hover {
   border-color: var(--dsw-alias-brand-primary);
 }
-.localDshMarketplace__option[aria-checked="true"] {
+.localDshMarketplace__option[data-selected="true"] {
   border-color: var(--dsw-alias-brand-primary);
   background: var(--dsw-alias-bg-module-platform);
 }
-.localDshMarketplace__option:focus-visible {
+.localDshMarketplace__optionControl {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.localDshMarketplace__optionControl:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 2px;
 }
-.localDshMarketplace__option:disabled {
-  opacity: .62;
+.localDshMarketplace__optionControl:disabled {
   cursor: default;
 }
+.localDshMarketplace__option[data-disabled="true"] {
+  opacity: .62;
+}
 .localDshMarketplace__choice {
+  position: relative;
+  z-index: 1;
   width: 16px;
   height: 16px;
   box-sizing: border-box;
@@ -331,6 +347,7 @@ html, body {
   border-radius: 50%;
   padding: 3px;
   flex: none;
+  pointer-events: none;
 }
 .localDshMarketplace__choice > span {
   width: 100%;
@@ -339,18 +356,21 @@ html, body {
   display: block;
   background: transparent;
 }
-.localDshMarketplace__option[aria-checked="true"] .localDshMarketplace__choice {
+.localDshMarketplace__option[data-selected="true"] .localDshMarketplace__choice {
   border-color: var(--dsw-alias-brand-primary);
 }
-.localDshMarketplace__option[aria-checked="true"] .localDshMarketplace__choice > span {
+.localDshMarketplace__option[data-selected="true"] .localDshMarketplace__choice > span {
   background: var(--dsw-alias-brand-primary);
 }
 .localDshMarketplace__copy {
+  position: relative;
+  z-index: 1;
   min-width: 0;
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 2px;
+  pointer-events: none;
 }
 .localDshMarketplace__copy strong {
   font-size: 13px;
@@ -363,6 +383,7 @@ html, body {
   gap: 6px;
 }
 .localDshMarketplace__details {
+  pointer-events: auto;
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
@@ -381,6 +402,11 @@ html, body {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
+}
+.localDshMarketplace__updating {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
 }
 .localDshMarketplace__error {
   color: var(--dsw-alias-state-error-primary);
