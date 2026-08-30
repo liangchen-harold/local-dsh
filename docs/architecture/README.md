@@ -70,6 +70,10 @@ features ──→ platform
 - 不为形式对称创建空目录或只做转发的空包装；
 - `lib.rs`、`index.ts` 和 `client/index.tsx` 仅作为组合根与入口。
 
+内置 runtime 的 edition 归 `platform/runtime`；具体 feature 可以读取这个只读事实来保护业务操作，
+但不得建立重复的 capability 或全局 edition 状态。Control Bridge 与插件 `app` 只负责协议投影和
+跨领域编排，UI 不根据平台或产物名推断能力。
+
 ## 类型与状态的归属
 
 类型跟随它表达的领域或平台能力，不建立全局 `types/` 仓库：
@@ -88,7 +92,8 @@ features ──→ platform
 只在单个文件中使用的小类型留在原文件，不必为它单独创建 `types` 文件。
 
 Rust 与 TypeScript 之间通过 HTTP 和事件交换的类型属于同一份协议契约，但两种语言各自定义。
-本次不引入跨语言代码生成，通过契约测试保证两侧结构一致。
+本次不引入跨语言代码生成，通过契约测试保证两侧结构一致；共享 JSON 测试样本统一放在
+`tests/fixtures/control-bridge/`，不建立顶层生产 `contracts/` 目录。
 
 ## 跨语言调用链
 

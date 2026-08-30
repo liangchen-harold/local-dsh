@@ -137,7 +137,10 @@ fn remove_impl(path: &Path) -> io::Result<()> {
     use std::os::windows::fs::FileTypeExt;
 
     if junction::get_target(path).is_ok() {
-        return junction::delete(path);
+        // junction::delete only removes the reparse point; the empty directory
+        // that carried it must also be removed before a replacement can be renamed here.
+        junction::delete(path)?;
+        return fs::remove_dir(path);
     }
     let metadata = fs::symlink_metadata(path)?;
     if metadata.file_type().is_symlink_dir() {

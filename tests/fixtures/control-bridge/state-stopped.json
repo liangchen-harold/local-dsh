@@ -1,0 +1,19 @@
+{
+  "runtime": {
+    "edition": "full"
+  },
+  "models": [],
+  "hardware": {
+    "platform": "macos"
+  },
+  "llama": {
+    "state": "stopped"
+  },
+  "versions": {
+    "localDsh": "v0.0.0-test",
+    "dsh": "0.0.0-test",
+    "llamaCpp": "test",
+    "node": "0.0.0-test",
+    "pnpm": "0.0.0-test"
+  }
+}

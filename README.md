@@ -16,7 +16,7 @@
   <a href="./docs/README.md">项目文档</a>
 </p>
 
-Local DSH 将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Agent Loop 与本地 GGUF 模型整合到一个桌面应用中。发行包内置 Node.js、pnpm、DSH 和 llama.cpp，不依赖系统运行环境。
+Local DSH 将 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Agent Loop 与本地 GGUF 模型整合到一个桌面应用中。所有发行包内置 Node.js、pnpm 与 DSH；完整版额外内置 llama.cpp，不依赖系统运行环境。
 
 > Local DSH 是由社区独立维护的开源项目，非 DeepSeek 官方产品，与 DeepSeek 无隶属、背书或赞助关系。
 
@@ -89,8 +89,20 @@ make dev
 ```text
 make dev       启动 Tauri 开发应用
 make check     检查插件、运行时与 Rust 代码
-make build     构建当前平台的发行产物
+make build     构建当前平台的精简版发行产物
+make build-full  构建当前平台的完整版发行产物
+make build-all   顺序构建 Windows x64 精简版与完整版
 ```
+
+`make build` 默认构建不含本地模型服务的精简版。Windows x64 可以按需构建：
+
+```bash
+make build       # 仅精简版
+make build-full  # 仅完整版
+make build-all   # 精简版 + 完整版
+```
+
+产物名分别为 `Local DSH_<version>_lite_x86.exe` 和 `Local DSH_<version>_x86.exe`。精简版不包含 llama.cpp、本地模型下载与本地推理服务；完整版内置 CUDA 12.4 runtime 与 cuBLAS，要求 NVIDIA 驱动 551.61 或更高版本。
 
 macOS 发行构建需要在 `Makefile.local` 中配置 Developer ID 签名与公证参数，参考 [`Makefile.local.example`](./Makefile.local.example)。
 

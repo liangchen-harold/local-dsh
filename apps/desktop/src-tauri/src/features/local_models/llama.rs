@@ -18,7 +18,7 @@ use crate::{
     error::{AppError, AppResult},
     platform::{
         filesystem::atomic_file,
-        runtime::{RuntimeState, safe_join},
+        runtime::{LocalInferenceRuntime, RuntimeState, safe_join},
     },
 };
 
@@ -95,13 +95,14 @@ pub fn llama_status(app: &AppHandle) -> LlamaStatus {
 }
 
 pub fn ensure_llama(app: &AppHandle, model_id: &str) -> AppResult<LlamaStatus> {
+    let inference = super::require_local_inference(app)?;
     let state = app.state::<LocalModelsState>();
     let _lifecycle = state
         .llama_lifecycle
         .lock()
         .expect("llama lifecycle poisoned");
     initialize_llama_supervisor(app)?;
-    match ensure_llama_inner(app, model_id, 0) {
+    match ensure_llama_inner(app, model_id, 0, &inference) {
         Ok(status) => Ok(status),
         Err(error) => {
             let model = find_model(model_id).ok();
@@ -131,6 +132,7 @@ fn ensure_llama_inner(
     app: &AppHandle,
     model_id: &str,
     requested_port: u16,
+    inference: &LocalInferenceRuntime,
 ) -> AppResult<LlamaStatus> {
     let catalog = super::catalog::catalog()?;
     let hardware = resolve_hardware(&catalog);
@@ -181,7 +183,7 @@ fn ensure_llama_inner(
         .clone()
         .ok_or_else(|| AppError::Message("内置 runtime 尚未就绪".into()))?;
     let api_key = state.llama_api_key.clone();
-    let executable = safe_join(&runtime.root, &runtime.manifest.entries.llama_server)?;
+    let executable = safe_join(&runtime.root, &inference.entry)?;
     let directory = model_dir(&home, &model.id);
     let model_file = model
         .files

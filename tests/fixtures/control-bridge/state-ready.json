@@ -1,4 +1,7 @@
 {
+  "runtime": {
+    "edition": "full"
+  },
   "models": [],
   "hardware": {
     "platform": "macos"

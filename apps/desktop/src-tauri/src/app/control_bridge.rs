@@ -17,7 +17,7 @@ use crate::{
     error::{AppError, AppResult},
     features::local_models::{self, HardwareRecommendation, LlamaStatus, ModelStatus},
     platform::dsh::profile::{self, Marketplace},
-    platform::runtime::{self, RuntimeState},
+    platform::runtime::{self, RuntimeEdition, RuntimeState},
 };
 
 const MAX_BODY_BYTES: u64 = 64 * 1024;
@@ -44,6 +44,7 @@ pub struct ControlBridgeState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ControlState {
+    runtime: ControlRuntime,
     models: Vec<ModelStatus>,
     hardware: HardwareRecommendation,
     llama: LlamaStatus,
@@ -54,10 +55,16 @@ struct ControlState {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ControlRuntime {
+    edition: RuntimeEdition,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ControlVersions {
     local_dsh: &'static str,
     dsh: String,
-    llama_cpp: String,
+    llama_cpp: Option<String>,
     node: String,
     pnpm: String,
 }
@@ -147,13 +154,14 @@ fn handle(app: &AppHandle, mut request: Request, token: &str) {
     match result {
         Ok((status, value)) => respond_json(request, status, &value),
         Err(error) => {
-            let code = match &error {
-                AppError::LlamaOwnerConflict => Some("llama_owner_conflict"),
-                _ => None,
+            let (status, code) = match &error {
+                AppError::LlamaOwnerConflict => (400, Some("llama_owner_conflict")),
+                AppError::LocalInferenceUnavailable => (409, Some("local_inference_unavailable")),
+                _ => (400, None),
             };
             respond_json(
                 request,
-                400,
+                status,
                 &serde_json::json!({ "error": error.to_string(), "code": code }),
             )
         }
@@ -175,16 +183,25 @@ fn dispatch(
                 .expect("runtime state poisoned")
                 .clone()
                 .ok_or_else(|| AppError::Message("Local DSH runtime is unavailable".into()))?;
-            let catalog = local_models::model_catalog(app)?;
+            let inference = runtime.manifest.local_inference.as_ref();
+            let (models, hardware) = if inference.is_some() {
+                let catalog = local_models::model_catalog(app)?;
+                (catalog.models, catalog.hardware)
+            } else {
+                (Vec::new(), HardwareRecommendation::unavailable())
+            };
             let state = ControlState {
-                models: catalog.models,
-                hardware: catalog.hardware,
+                runtime: ControlRuntime {
+                    edition: runtime.manifest.runtime_edition,
+                },
+                models,
+                hardware,
                 llama: local_models::llama_status(app),
                 legacy_selected_model_id: local_models::legacy_selected_model_id(),
                 versions: ControlVersions {
                     local_dsh: runtime::APP_BUILD_VERSION,
                     dsh: runtime.manifest.versions.dsh,
-                    llama_cpp: runtime.manifest.versions.llama_cpp,
+                    llama_cpp: inference.map(|value| value.version.clone()),
                     node: runtime.manifest.versions.node,
                     pnpm: runtime.manifest.versions.pnpm,
                 },
@@ -197,6 +214,7 @@ fn dispatch(
             Ok((202, serde_json::json!({ "ok": true })))
         }
         ("POST", "/v1/models/download/cancel") => {
+            local_models::require_local_inference(app)?;
             let body: ModelRequest = read_json(request)?;
             local_models::cancel_model_download(app, &body.model_id);
             Ok((200, serde_json::json!({ "ok": true })))
@@ -209,6 +227,7 @@ fn dispatch(
             ))
         }
         ("POST", "/v1/llama/stop") => {
+            local_models::require_local_inference(app)?;
             local_models::shutdown_llama(app);
             Ok((200, serde_json::to_value(local_models::llama_status(app))?))
         }
@@ -256,15 +275,22 @@ mod tests {
 
     const STOPPED_STATE_FIXTURE: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../contracts/control-bridge/state-stopped.json"
+        "/../../../tests/fixtures/control-bridge/state-stopped.json"
     ));
     const READY_STATE_FIXTURE: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../contracts/control-bridge/state-ready.json"
+        "/../../../tests/fixtures/control-bridge/state-ready.json"
+    ));
+    const LITE_STATE_FIXTURE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tests/fixtures/control-bridge/state-lite.json"
     ));
 
     fn fixture_state(llama: LlamaStatus, legacy_selected_model_id: Option<String>) -> ControlState {
         ControlState {
+            runtime: ControlRuntime {
+                edition: RuntimeEdition::Full,
+            },
             models: Vec::new(),
             hardware: HardwareRecommendation {
                 platform: "macos".into(),
@@ -278,7 +304,7 @@ mod tests {
             versions: ControlVersions {
                 local_dsh: "v0.0.0-test",
                 dsh: "0.0.0-test".into(),
-                llama_cpp: "test".into(),
+                llama_cpp: Some("test".into()),
                 node: "0.0.0-test".into(),
                 pnpm: "0.0.0-test".into(),
             },
@@ -298,6 +324,29 @@ mod tests {
         assert_contract_fixture(
             fixture_state(LlamaStatus::stopped(), None),
             STOPPED_STATE_FIXTURE,
+        );
+    }
+
+    #[test]
+    fn lite_state_matches_shared_control_bridge_contract() {
+        assert_contract_fixture(
+            ControlState {
+                runtime: ControlRuntime {
+                    edition: RuntimeEdition::Lite,
+                },
+                models: Vec::new(),
+                hardware: HardwareRecommendation::unavailable(),
+                llama: LlamaStatus::stopped(),
+                legacy_selected_model_id: None,
+                versions: ControlVersions {
+                    local_dsh: "v0.0.0-test",
+                    dsh: "0.0.0-test".into(),
+                    llama_cpp: None,
+                    node: "0.0.0-test".into(),
+                    pnpm: "0.0.0-test".into(),
+                },
+            },
+            LITE_STATE_FIXTURE,
         );
     }
 

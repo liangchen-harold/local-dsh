@@ -29,6 +29,9 @@ export interface BridgeModelStatus {
 }
 
 export interface BridgeState {
+  runtime: {
+    edition: 'lite' | 'full'
+  }
   models: BridgeModelStatus[]
   hardware: {
     platform: string
@@ -42,7 +45,7 @@ export interface BridgeState {
   versions: {
     localDsh: string
     dsh: string
-    llamaCpp: string
+    llamaCpp: string | null
     node: string
     pnpm: string
   }

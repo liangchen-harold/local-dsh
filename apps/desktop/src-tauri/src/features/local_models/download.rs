@@ -85,6 +85,7 @@ pub struct DownloadProgress {
 }
 
 pub fn start_model_download(app: &AppHandle, model_id: String) -> AppResult<()> {
+    super::require_local_inference(app)?;
     let model = find_model(&model_id)?;
     let cancel = CancellationToken::new();
     {

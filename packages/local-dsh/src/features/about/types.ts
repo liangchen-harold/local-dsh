@@ -2,7 +2,7 @@
 export interface LocalDshVersions {
   localDsh: string
   dsh: string
-  llamaCpp: string
+  llamaCpp: string | null
   node: string
   pnpm: string
 }

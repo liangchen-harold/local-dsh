@@ -2,7 +2,9 @@ pub mod state;
 pub mod types;
 
 pub use state::RuntimeState;
-pub use types::{InstalledRuntime, OuterManifest, RuntimeManifest};
+pub use types::{
+    InstalledRuntime, LocalInferenceRuntime, OuterManifest, RuntimeEdition, RuntimeManifest,
+};
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -49,7 +51,7 @@ impl Drop for InstallLock {
 
 pub fn install(app_local_data: &Path, on_install: impl FnOnce()) -> AppResult<InstalledRuntime> {
     let outer: OuterManifest = serde_json::from_str(OUTER_MANIFEST)?;
-    if outer.schema_version != 1 {
+    if outer.schema_version != 2 {
         return Err(AppError::Message(format!(
             "unsupported runtime archive schema {}",
             outer.schema_version
@@ -159,9 +161,11 @@ fn validate_manifest(
     outer: &OuterManifest,
     root: &Path,
 ) -> AppResult<()> {
-    if manifest.schema_version != 1
+    if manifest.schema_version != 2
         || manifest.runtime_id != outer.runtime_id
         || manifest.target != outer.target
+        || manifest.runtime_edition != outer.runtime_edition
+        || (manifest.runtime_edition == RuntimeEdition::Lite) != manifest.local_inference.is_none()
     {
         return Err(AppError::Message(
             "runtime payload manifest does not match archive manifest".into(),
@@ -171,7 +175,6 @@ fn validate_manifest(
         &manifest.entries.node,
         &manifest.entries.dsh,
         &manifest.entries.pnpm,
-        &manifest.entries.llama_server,
     ] {
         let path = safe_join(root, entry)?;
         if !path.is_file() {
@@ -179,6 +182,24 @@ fn validate_manifest(
                 "runtime entry is missing: {entry}"
             )));
         }
+    }
+    if let Some(inference) = &manifest.local_inference {
+        if inference.version.is_empty() {
+            return Err(AppError::Message(
+                "runtime local inference descriptor is invalid".into(),
+            ));
+        }
+        let path = safe_join(root, &inference.entry)?;
+        if !path.is_file() {
+            return Err(AppError::Message(format!(
+                "runtime entry is missing: {}",
+                inference.entry
+            )));
+        }
+    } else if root.join("tools").join("llama").exists() {
+        return Err(AppError::Message(
+            "lite runtime unexpectedly contains llama.cpp".into(),
+        ));
     }
     let plugin = safe_join(root, &manifest.entries.local_dsh_plugin)?;
     if !plugin.is_dir()

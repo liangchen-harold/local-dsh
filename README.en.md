@@ -16,7 +16,7 @@
   <a href="./docs/README.md">Documentation</a>
 </p>
 
-Local DSH brings the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Agent Loop and local GGUF models into one desktop application. Node.js, pnpm, DSH, and llama.cpp are included, so the distributed app does not depend on a system runtime.
+Local DSH brings the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Agent Loop and local GGUF models into one desktop application. Every edition includes Node.js, pnpm, and DSH; full editions also include llama.cpp, so the distributed app does not depend on a system runtime.
 
 > Local DSH is an independently maintained open-source community project. It is not affiliated with, endorsed by, or sponsored by DeepSeek.
 
@@ -89,8 +89,20 @@ Common targets:
 ```text
 make dev       Start the Tauri development app
 make check     Run plugin, runtime, and Rust checks
-make build     Build the platform release artifacts
+make build       Build the lite release for the current platform
+make build-full  Build the full release for the current platform
+make build-all   Build the Windows x64 lite and full releases sequentially
 ```
+
+`make build` defaults to the lite edition without local inference. On Windows x64, build the desired release set with:
+
+```bash
+make build       # lite only
+make build-full  # full only
+make build-all   # lite + full
+```
+
+The outputs are named `Local DSH_<version>_lite_x86.exe` and `Local DSH_<version>_x86.exe`. The lite edition omits llama.cpp, local model downloads, and the local inference service. The full edition includes the CUDA 12.4 runtime and cuBLAS and requires NVIDIA driver 551.61 or newer.
 
 On macOS, release builds require Developer ID signing and notarization values in `Makefile.local`; see [`Makefile.local.example`](./Makefile.local.example).
 

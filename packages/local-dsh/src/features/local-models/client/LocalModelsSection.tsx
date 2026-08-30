@@ -7,6 +7,9 @@ import type { LocalDshLocaleKey, LocalDshTranslate } from '../../../platform/cli
 
 /// 本页面的状态投影（聚合响应的模型相关子集）。
 interface LocalModelsState {
+  runtime: {
+    edition: 'lite' | 'full'
+  }
   models: ModelStatus[]
   hardware: HardwareRecommendation
   llama: LlamaStatus
@@ -160,9 +163,13 @@ export function LocalModelsSection({
 
   useEffect(() => {
     void load()
+  }, [load])
+
+  useEffect(() => {
+    if (state?.runtime.edition !== 'full') return
     const timer = window.setInterval(() => { void load() }, 500)
     return () => window.clearInterval(timer)
-  }, [load])
+  }, [load, state?.runtime.edition])
 
   const act = useCallback(async (key: string, path: string, errorKey: ErrorKey, body: object = {}) => {
     setPending(key)
@@ -185,7 +192,7 @@ export function LocalModelsSection({
   const busy = useMemo(() => pending !== null || state?.llama.state === 'starting', [pending, state?.llama.state])
 
   useEffect(() => {
-    if (state === null || !state.localInference.enabled) {
+    if (state === null || state.runtime.edition === 'lite' || !state.localInference.enabled) {
       automaticStart.current = null
       return
     }
@@ -202,6 +209,15 @@ export function LocalModelsSection({
     automaticStart.current = selected.id
     void act(`start:${selected.id}`, '/selection', 'error.select', { modelId: selected.id })
   }, [act, pending, state])
+
+  if (state?.runtime.edition === 'lite') {
+    return <section className="localDshModels">
+      <section className="localDshModels__service" aria-live="polite">
+        <h3>{t('lite.title')}</h3>
+        <p className="localDshModels__muted">{t('lite.description')}</p>
+      </section>
+    </section>
+  }
 
   return <section className="localDshModels">
     {showService && <section className="localDshModels__service" aria-live="polite">

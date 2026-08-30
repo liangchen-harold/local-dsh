@@ -4,6 +4,7 @@ import {
   type BridgeReply,
   type BridgeState,
   type LlamaStatus,
+  ControlError,
   bridgeState,
   callBridge,
   readyStatus,
@@ -28,6 +29,16 @@ export function enabledFrom(body: Record<string, unknown>): boolean {
   return body.enabled
 }
 
+async function requireLocalInference(): Promise<void> {
+  const state = bridgeState(await callBridge('/v1/state', 'GET'))
+  if (state.runtime.edition === 'lite') {
+    throw new ControlError(
+      'The lite edition does not include local inference',
+      'local_inference_unavailable',
+    )
+  }
+}
+
 /// 当设置与 llama 状态表明本地推理已就绪时注册 Provider；返回是否已注册。
 export async function activateProviderIfReady(
   ctx: Context,
@@ -36,6 +47,7 @@ export async function activateProviderIfReady(
 ): Promise<boolean> {
   const config = localSettings.get()
   if (
+    state.runtime.edition === 'full' &&
     config.localInference.enabled &&
     state.llama.state === 'ready' &&
     state.llama.modelId === config.localInference.modelId
@@ -52,6 +64,7 @@ export async function setInference(
   enabled: boolean,
   reconcile: Reconcile,
 ): Promise<void> {
+  if (enabled) await requireLocalInference()
   await localSettings.update({ localInference: { enabled } })
   if (enabled) {
     // 开启：同步等待 llama.cpp 启动与 Provider 注册；失败向上抛出（界面收到错误）。
@@ -68,6 +81,7 @@ export async function setSelection(
   modelId: string,
   reconcile: Reconcile,
 ): Promise<void> {
+  await requireLocalInference()
   await localSettings.update({ localInference: { modelId } })
   await reconcile()
 }
@@ -101,6 +115,7 @@ export async function ensureLlama(
   modelId: string,
   reconcile: Reconcile,
 ): Promise<void> {
+  await requireLocalInference()
   await localSettings.update({ localInference: { enabled: true, modelId } })
   await reconcile()
 }

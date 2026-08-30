@@ -78,6 +78,19 @@ DSH 官方函数也可直接在对应 feature 中调用，不为了目录对称�
 向导流程涉及多个 feature。步骤状态和界面属于 `onboarding`，真正的模型下载与市场配置分别由对应
 feature 完成，跨 feature 的提交顺序、向导注册和初始化由 TS `app` 驱动。
 
+内置 runtime 的 `lite | full` edition 属于 Rust `platform/runtime` 的只读事实，经 Control Bridge
+协议投影到插件；插件统一由 edition 判断是否提供本地推理，不建立重复的 capability 字段：
+
+- `platform/control-bridge` 只定义并解析跨语言契约；
+- `features/local-models` 根据能力决定 Provider reconciliation、本地服务操作和设置页展示；
+- `app/api` 聚合公开状态，并负责精简版首次向导跳过本地模型步骤等跨 feature 流程；
+- `features/onboarding` 只展示 app 给出的可选路径，不直接读取 runtime、不驱动 Local Models；
+- 精简版不得依赖隐藏 UI 保证安全，Rust Local Models 接口仍需拒绝下载和 llama 启动操作。
+
+edition 不进入 DSH Settings。精简版与完整版共用数据目录时，Local Models reconciliation 负责关闭
+遗留的本地推理设置并移除旧 Provider，避免切换版本后意外恢复本地服务。精简版的未完成首次向导
+由 `app` 在返回状态前直接推进到 Marketplace，界面不渲染模型模式选择、本地模型页或缺少能力提示。
+
 ## 现有客户端公共代码的归属
 
 现有 `client/api.ts` 同时包含 Local Models、Onboarding、Marketplace 和 About 的类型。拆分后：

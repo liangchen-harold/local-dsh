@@ -16,7 +16,9 @@ use crate::app::control_bridge::ControlBridgeState;
 use crate::features::failsafe::FailsafeState;
 use crate::features::local_models::LocalModelsState;
 use crate::platform::dsh::{state::DshState, types::DshStatus};
-use crate::platform::runtime::{self, RuntimeState};
+#[cfg(not(target_os = "windows"))]
+use crate::platform::runtime;
+use crate::platform::runtime::RuntimeState;
 
 #[tauri::command]
 fn dsh_status(state: State<'_, DshState>) -> DshStatus {

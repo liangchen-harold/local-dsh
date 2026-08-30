@@ -59,6 +59,13 @@ export async function reconcileInference(
 ): Promise<void> {
   const state = bridgeState(await callBridge('/v1/state', 'GET'))
   const inference = localSettings.get().localInference
+  if (state.runtime.edition === 'lite') {
+    if (inference.enabled) {
+      await localSettings.update({ localInference: { enabled: false } })
+    }
+    await deactivateModel(ctx)
+    return
+  }
   const selected = inference.modelId === undefined
     ? undefined
     : state.models.find((model) => model.id === inference.modelId)

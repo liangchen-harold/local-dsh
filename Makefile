@@ -7,12 +7,13 @@ BUILD_DIR := $(CURDIR)/.build
 DESKTOP_DIR := apps/desktop
 RUNTIME_SOURCE_DIR := $(DESKTOP_DIR)/packaging/runtime
 TARGET_PLATFORM ?= $(shell bash scripts/detect-target.sh)
+RUNTIME_EDITION ?= lite
 TOOLS_DIR := $(BUILD_DIR)/tools/$(TARGET_PLATFORM)
 NODE := $(TOOLS_DIR)/node/bin/node
 ifeq ($(findstring win32-,$(TARGET_PLATFORM)),win32-)
 NODE := $(TOOLS_DIR)/node/node.exe
 endif
-RUN := $(NODE) scripts/run.mjs --target $(TARGET_PLATFORM)
+RUN := $(NODE) scripts/run.mjs --target $(TARGET_PLATFORM) --edition $(RUNTIME_EDITION)
 TAURI_BUILD_ARGS := --no-bundle
 BUILD_RUNTIME_TARGET := runtime
 BUILD_RELEASE_CHECK_TARGET := release-version-check
@@ -26,13 +27,16 @@ endif
 TOOLS_STAMP := $(TOOLS_DIR)/.installed.json
 DEP_STAMP := $(BUILD_DIR)/stamps/$(TARGET_PLATFORM)/dep.json
 LLAMA_STAMP := $(BUILD_DIR)/llama/$(TARGET_PLATFORM)/.source.json
-PAYLOAD_MANIFEST := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/payload/manifest.json
-RUNTIME_CHECK_STAMP := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/payload/.checked.json
-RUNTIME_ARCHIVE := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/local-dsh-runtime-$(TARGET_PLATFORM).tar.gz
+PAYLOAD_MANIFEST := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/$(RUNTIME_EDITION)/payload/manifest.json
+RUNTIME_CHECK_STAMP := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/$(RUNTIME_EDITION)/payload/.checked.json
+RUNTIME_ARCHIVE := $(BUILD_DIR)/runtime/$(TARGET_PLATFORM)/$(RUNTIME_EDITION)/local-dsh-runtime-$(TARGET_PLATFORM)-$(RUNTIME_EDITION).tar.gz
 RUNTIME_OUTER_MANIFEST := $(RUNTIME_ARCHIVE).manifest.json
 PLUGIN_STAMP := $(BUILD_DIR)/stamps/$(TARGET_PLATFORM)/plugin.json
+ifeq ($(RUNTIME_EDITION),full)
+RUNTIME_LLAMA_DEPS := $(LLAMA_STAMP) $(RUNTIME_SOURCE_DIR)/llama-checksums.json
+endif
 
-.PHONY: help tools lock dep plugin llama-stage runtime-stage runtime-check runtime-sign runtime-pack runtime-release runtime release-version-check release-check dmg-notarize website-dmg dev build check clean clean-runtime clean-tools
+.PHONY: help tools lock dep plugin llama-stage runtime-stage runtime-check runtime-sign runtime-pack runtime-release runtime release-version-check release-check dmg-notarize website-dmg dev build build-full build-all check clean clean-runtime clean-tools
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -64,7 +68,7 @@ $(LLAMA_STAMP): $(TOOLS_STAMP) $(RUNTIME_SOURCE_DIR)/llama-checksums.json script
 
 runtime-stage: $(PAYLOAD_MANIFEST) ## 安装 DSH 并组装可搬运 runtime payload
 
-$(PAYLOAD_MANIFEST): $(DEP_STAMP) $(PLUGIN_STAMP) $(LLAMA_STAMP) $(RUNTIME_SOURCE_DIR)/package.json $(RUNTIME_SOURCE_DIR)/pnpm-lock.yaml $(RUNTIME_SOURCE_DIR)/pnpm-workspace.yaml $(RUNTIME_SOURCE_DIR)/node-checksums.json LICENSE NOTICE THIRD_PARTY_NOTICES.md scripts/run.mjs
+$(PAYLOAD_MANIFEST): $(DEP_STAMP) $(PLUGIN_STAMP) $(RUNTIME_LLAMA_DEPS) $(RUNTIME_SOURCE_DIR)/package.json $(RUNTIME_SOURCE_DIR)/pnpm-lock.yaml $(RUNTIME_SOURCE_DIR)/pnpm-workspace.yaml $(RUNTIME_SOURCE_DIR)/node-checksums.json LICENSE NOTICE THIRD_PARTY_NOTICES.md scripts/run.mjs
 	@$(RUN) runtime-stage
 
 runtime-check: $(RUNTIME_CHECK_STAMP) ## 对 payload 做入口、版本、链接和动态库检查
@@ -115,12 +119,20 @@ website-dmg: release-version-check ## 将已公证 DMG 复制到网站静态资�
 	@$(RUN) website-dmg
 
 build: export LOCAL_DSH_RELEASE_BUILD := 1
-build: $(BUILD_RELEASE_CHECK_TARGET) $(BUILD_RUNTIME_TARGET) dep ## 构建当前平台的标准分发产物
+build: $(BUILD_RELEASE_CHECK_TARGET) $(BUILD_RUNTIME_TARGET) dep ## 构建当前平台的精简版分发产物（默认）
 	@$(RUN) tauri build $(TAURI_BUILD_ARGS)
 ifneq ($(findstring darwin-,$(TARGET_PLATFORM)),)
 	@$(RUN) dmg-notarize
 	@$(RUN) website-dmg
 endif
+
+build-full: ## 构建当前平台的完整版
+	@$(MAKE) --no-print-directory build TARGET_PLATFORM=$(TARGET_PLATFORM) RUNTIME_EDITION=full
+
+build-all: ## 顺序构建 Windows x64 精简版与完整版
+	@if [[ "$(TARGET_PLATFORM)" != "win32-x64" ]]; then echo "build-all currently requires TARGET_PLATFORM=win32-x64" >&2; exit 1; fi
+	@$(MAKE) --no-print-directory build TARGET_PLATFORM=win32-x64 RUNTIME_EDITION=lite
+	@$(MAKE) --no-print-directory build TARGET_PLATFORM=win32-x64 RUNTIME_EDITION=full
 
 clean-runtime: ## 仅删除当前平台生成的 runtime
 	@bash scripts/clean.sh "$(CURDIR)" "$(TARGET_PLATFORM)" runtime

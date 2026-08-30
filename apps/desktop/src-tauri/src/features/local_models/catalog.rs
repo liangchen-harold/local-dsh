@@ -56,6 +56,18 @@ pub struct HardwareRecommendation {
     pub(crate) recommended_model_id: Option<String>,
 }
 
+impl HardwareRecommendation {
+    pub(crate) fn unavailable() -> Self {
+        Self {
+            platform: "unavailable".into(),
+            backend: None,
+            capacity_metric: None,
+            capacity_gib: None,
+            recommended_model_id: None,
+        }
+    }
+}
+
 pub struct ModelCatalogState {
     pub models: Vec<ModelStatus>,
     pub hardware: HardwareRecommendation,
@@ -126,6 +138,7 @@ pub(crate) fn find_model(id: &str) -> AppResult<ModelDefinition> {
 }
 
 pub fn model_catalog(app: &AppHandle) -> AppResult<ModelCatalogState> {
+    super::require_local_inference(app)?;
     let catalog = catalog()?;
     let hardware = hardware::resolve_hardware(&catalog);
     let home = dsh_home()?;

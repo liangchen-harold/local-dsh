@@ -27,6 +27,7 @@ import {
 } from '../features/onboarding/settings.ts'
 import { ONBOARDING_VERSION } from '../features/onboarding/types.ts'
 import { marketplaceFrom, saveMarketplace } from '../features/marketplace/settings.ts'
+import { normalizeUnavailableLocalInference } from './migration.ts'
 import type { LocalDshSettings } from './types.ts'
 
 export const API_ROOT = '/api/local-models'
@@ -66,6 +67,7 @@ async function stateReply(
   const reply = await callBridge('/v1/state', 'GET')
   if (reply.status < 200 || reply.status >= 300) return reply
   const state = bridgeState(reply)
+  await normalizeUnavailableLocalInference(localSettings, state)
   const providerReady = await activateProviderIfReady(ctx, localSettings, state)
   const config = localSettings.get()
   const { legacySelectedModelId: _legacySelectedModelId, ...publicState } = state
@@ -129,6 +131,15 @@ export async function handle(
     if (next === undefined) {
       throw new ControlError('Choose a model option before continuing')
     }
+    if (config.onboardingModelMode === 'local') {
+      const state = bridgeState(await callBridge('/v1/state', 'GET'))
+      if (state.runtime.edition === 'lite') {
+        throw new ControlError(
+          'The lite edition does not include local inference',
+          'local_inference_unavailable',
+        )
+      }
+    }
     if (config.onboardingModelMode === 'local' && onboardingStepOf(config) === 'local-model') {
       await reconcile()
       const reply = await stateReply(ctx, localSettings)
@@ -156,6 +167,15 @@ export async function handle(
   if (url.pathname === `${API_ROOT}/setup`) {
     // 向导选择模式：跨领域提交（onboarding 字段 + localInference 开关）由 app 编排。
     const mode = setupModeFrom(body)
+    if (mode === 'local') {
+      const state = bridgeState(await callBridge('/v1/state', 'GET'))
+      if (state.runtime.edition === 'lite') {
+        throw new ControlError(
+          'The lite edition does not include local inference',
+          'local_inference_unavailable',
+        )
+      }
+    }
     await localSettings.update({
       onboardingStep: 'model-choice',
       onboardingModelMode: mode,

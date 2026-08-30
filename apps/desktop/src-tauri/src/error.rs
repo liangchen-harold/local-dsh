@@ -6,6 +6,8 @@ pub enum AppError {
     Message(String),
     #[error("另一个 llama-server 正在运行，请关闭后再试。")]
     LlamaOwnerConflict,
+    #[error("精简版不包含本地模型服务。")]
+    LocalInferenceUnavailable,
     #[error("{action} ({path}): {source}")]
     Io {
         action: &'static str,

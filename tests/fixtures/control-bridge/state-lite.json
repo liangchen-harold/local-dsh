@@ -1,7 +1,10 @@
 {
+  "runtime": {
+    "edition": "lite"
+  },
   "models": [],
   "hardware": {
-    "platform": "macos"
+    "platform": "unavailable"
   },
   "llama": {
     "state": "stopped"
@@ -9,7 +12,7 @@
   "versions": {
     "localDsh": "v0.0.0-test",
     "dsh": "0.0.0-test",
-    "llamaCpp": "test",
+    "llamaCpp": null,
     "node": "0.0.0-test",
     "pnpm": "0.0.0-test"
   }

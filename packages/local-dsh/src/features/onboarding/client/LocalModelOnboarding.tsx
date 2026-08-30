@@ -13,6 +13,9 @@ const ONBOARDING_VERSION = 2
 
 /// 本页面的状态投影（聚合响应的向导相关子集）。
 interface OnboardingState {
+  runtime: {
+    edition: 'lite' | 'full'
+  }
   onboardingVersion: number
   onboardingStep: OnboardingStep
   onboardingModelMode: OnboardingModelMode
@@ -136,15 +139,20 @@ export function LocalModelOnboarding(props: Props): JSX.Element | null {
   if (!shouldShow) return null
 
   const localSetupStep = state?.onboardingStep === 'local-model'
+  const localInferenceAvailable = state?.runtime.edition !== 'lite'
+  if (!localInferenceAvailable && !marketplaceStep) return null
+  const marketplaceOnly = marketplaceStep && !localInferenceAvailable
   const canContinue = marketplaceStep
     ? marketplace !== null
     : localSetupStep
-      ? state?.onboardingModelMode === 'local' && state.providerReady
+      ? localInferenceAvailable
+        ? state?.onboardingModelMode === 'local' && state.providerReady
+        : state?.onboardingModelMode === 'external'
       : state?.onboardingModelMode !== 'unselected'
   const navigation = state === null
     ? null
     : <footer className="localDshOnboarding__actions">
-        {(marketplaceStep || localSetupStep) && <button
+        {(localSetupStep || (marketplaceStep && localInferenceAvailable)) && <button
           type="button"
           disabled={pending !== null || marketplacePending}
           onClick={() => { void previous() }}
@@ -177,7 +185,9 @@ export function LocalModelOnboarding(props: Props): JSX.Element | null {
     <div className="localDshOnboarding__panel">
       <header>
         <p className="localDshOnboarding__eyebrow">Local DSH</p>
-        <p className="localDshOnboarding__step">{t(marketplaceStep ? 'onboarding.step.marketplace' : 'onboarding.step.model')}</p>
+        <p className="localDshOnboarding__step">{t(marketplaceOnly
+          ? 'onboarding.step.marketplaceOnly'
+          : marketplaceStep ? 'onboarding.step.marketplace' : 'onboarding.step.model')}</p>
         <h2 id="local-dsh-onboarding-title">{t(marketplaceStep ? 'onboarding.marketplace.title' : localSetupStep ? 'onboarding.localSetup.title' : 'onboarding.title')}</h2>
         <p id="local-dsh-onboarding-description">{t(marketplaceStep ? 'onboarding.marketplace.description' : localSetupStep ? 'onboarding.localSetup.description' : 'onboarding.description')}</p>
       </header>

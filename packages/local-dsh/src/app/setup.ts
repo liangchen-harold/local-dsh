@@ -9,7 +9,12 @@ import {
   json,
 } from './api.ts'
 import { LOCAL_DSH_SETTINGS, LocalDshSettingsSchema } from './settings.ts'
-import { migrateLegacySettings, migrateOnboardingSettings, repairPendingRecommendedSelection } from './migration.ts'
+import {
+  migrateLegacySettings,
+  migrateOnboardingSettings,
+  normalizeUnavailableLocalInference,
+  repairPendingRecommendedSelection,
+} from './migration.ts'
 import { type Reconcile, type WatchDownload } from '../features/local-models/api.ts'
 import { reconcileInference } from '../features/local-models/provider.ts'
 import { queueMarketplaceSync } from '../features/marketplace/settings.ts'
@@ -68,6 +73,7 @@ export function apply(ctx: Context): void {
 
   void migrateLegacySettings(ctx, localSettings)
     .then(() => migrateOnboardingSettings(localSettings))
+    .then(() => normalizeUnavailableLocalInference(localSettings))
     .then(() => repairPendingRecommendedSelection(localSettings))
     .then(() => queueMarketplaceSync(localSettings.get().marketplace))
     .then(reconcile)
@@ -82,7 +88,7 @@ export function apply(ctx: Context): void {
       } catch (error) {
         ctx.logger.error(error)
         if (!res.headersSent) {
-          json(res, 500, {
+          json(res, error instanceof ControlError && error.code === 'local_inference_unavailable' ? 409 : 500, {
             error: error instanceof Error ? error.message : String(error),
             ...(error instanceof ControlError && error.code !== undefined
               ? { code: error.code }

@@ -20,6 +20,16 @@ not affiliated with, endorsed by, or sponsored by DeepSeek.
 - License: MIT
 - Copyright: Copyright (c) 2023-2026 The ggml authors
 
+## NVIDIA CUDA Runtime and cuBLAS
+
+The Windows CUDA 12 full edition includes redistributable CUDA 12.4 runtime
+and cuBLAS DLLs. These components are not included in the lite edition.
+
+- Project: https://developer.nvidia.com/cuda-toolkit
+- Copyright: Copyright (c) NVIDIA Corporation
+- License: NVIDIA Software License Agreement and CUDA Toolkit Supplement
+- Full terms: https://docs.nvidia.com/cuda/archive/12.4.1/eula/index.html
+
 ## Node.js
 
 - Project: https://github.com/nodejs/node

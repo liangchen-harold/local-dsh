@@ -73,7 +73,11 @@ export function AboutSection({ t }: { t: LocalDshTranslate }): JSX.Element {
             <tbody>
               {VERSION_ROWS.map(({ key, label }) => <tr key={key}>
                 <th scope="row">{t(label)}</th>
-                <td>{versions?.[key] ?? t('status.reading')}</td>
+                <td>{versions === null
+                  ? t('status.reading')
+                  : key === 'llamaCpp' && versions.llamaCpp === null
+                    ? t('version.notIncluded')
+                    : versions[key]}</td>
                 <td>
                   <button
                     type="button"

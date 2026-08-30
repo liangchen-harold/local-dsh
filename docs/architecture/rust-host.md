@@ -112,3 +112,41 @@ DSH Home 是 DSH 定义的平台契约，不是 Local DSH 自己发明的路径�
 - Rust 的使用方统一调用 `platform::dsh::home`，不在各 feature 中重复实现。
 
 重构不改变 DSH Home 的解析语义。
+
+## Runtime edition 与本地推理能力
+
+发行构建只使用 edition 区分是否包含本地推理能力：
+
+- `runtimeEdition=lite` 表示精简版，不包含 llama.cpp、本地模型下载和本地推理服务；
+- `runtimeEdition=full` 表示完整版，包含当前平台唯一支持的 llama.cpp 实现；
+- 当前发行矩阵固定为 macOS 使用 Metal、Linux 与 Windows 使用 CUDA，不在 manifest、Bridge 或
+  UI 中重复记录 backend；只有未来同一平台同时发布多种实现时才引入新的区分维度；
+- Windows x64 只发布精简版与 CUDA 12 版，不再发布 CPU 版；Linux 可以使用同一 edition 机制
+  发布精简版，而不增加平台特判；
+- llama staging、payload、archive、runtime ID 与最终产物名按 edition 隔离；
+- 下载缓存与 pnpm 内容寻址缓存可以共享，但同一平台的两个 edition 必须串行构建。
+
+`platform/runtime` 是内置 runtime 能力事实的唯一所有者。payload manifest 使用强类型字段记录
+`runtimeEdition`，并在完整版中携带可选的 `localInference` 描述（version 和 entry）；
+精简版的 `localInference` 必须为空。外层 archive manifest 必须记录相同 edition，并与 payload
+manifest 交叉校验。不得根据操作系统、产物文件名或文件是否偶然存在来推断能力，也不得把 edition
+复制到 `LocalModelsState` 或 DSH Settings。
+
+依赖边界保持为：
+
+```text
+platform/runtime（能力事实）
+  ↑
+features/local_models（模型、下载和 llama 业务保护）
+  ↑
+app/control_bridge（协议分发与状态聚合）
+```
+
+`app/startup` 仍只驱动 runtime → profile → Control Bridge → DSH，不加入 llama 启动分支。
+DSH 插件加载后由 Local Models reconciliation 根据能力决定是否确保 llama；Rust
+`features/local_models/llama` 同时执行服务端硬性能力检查，防止绕过 UI 或插件直接启动。
+
+Windows 对应产物为 `Local DSH_<version>_lite_x86.exe` 与
+`Local DSH_<version>_x86.exe`。完整版内置 CUDA 12.4、CPU fallback、cudart 与
+cuBLAS，要求 NVIDIA 驱动 551.61 或更高版本。`make build` 默认只构建精简版，
+`make build-full` 只构建完整版，`make build-all` 在 Windows x64 上按顺序构建两个产物。

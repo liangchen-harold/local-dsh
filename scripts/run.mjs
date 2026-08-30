@@ -31,6 +31,14 @@ const args = process.argv.slice(2);
 const targetIndex = args.indexOf('--target');
 const target = targetIndex >= 0 ? args[targetIndex + 1] : hostTarget();
 if (targetIndex >= 0) args.splice(targetIndex, 2);
+const editionIndex = args.indexOf('--edition');
+const runtimeEdition = editionIndex >= 0
+  ? args[editionIndex + 1]
+  : target.startsWith('win32-') ? 'lite' : 'full';
+if (editionIndex >= 0) args.splice(editionIndex, 2);
+if (!['lite', 'full'].includes(runtimeEdition)) {
+  throw new Error(`runtime edition must be lite or full, received ${runtimeEdition || '(empty)'}`);
+}
 const command = args.shift();
 
 const desktopDir = join(repo, 'apps', 'desktop');
@@ -48,10 +56,10 @@ const pnpmWindowsFsArgs = target.startsWith('win32-')
 const pnpmConfigArgs = target.startsWith('win32-')
   ? ['--config.node-linker=hoisted']
   : [];
-const runtimeBuildDir = join(buildDir, 'runtime', target);
+const runtimeBuildDir = join(buildDir, 'runtime', target, runtimeEdition);
 const payloadDir = join(runtimeBuildDir, 'payload');
 const llamaStageDir = join(buildDir, 'llama', target);
-const archivePath = join(runtimeBuildDir, `local-dsh-runtime-${target}.tar.gz`);
+const archivePath = join(runtimeBuildDir, `local-dsh-runtime-${target}-${runtimeEdition}.tar.gz`);
 const outerManifestPath = `${archivePath}.manifest.json`;
 const runtimeSignStamp = join(payloadDir, '.signed.json');
 const nodeEntitlementsPath = join(tauriDir, 'entitlements', 'node-runtime.plist');
@@ -210,6 +218,7 @@ async function hashInputs(paths) {
     hash.update(await readFile(path));
   }
   hash.update(target);
+  hash.update(runtimeEdition);
   return hash.digest('hex').slice(0, 20);
 }
 
@@ -304,25 +313,32 @@ async function lock() {
 }
 
 async function stageLlama() {
+  if (runtimeEdition !== 'full') throw new Error('the lite edition does not stage llama.cpp');
   const manifest = await json(join(runtimeSourceDir, 'llama-checksums.json'));
   const item = manifest.targets[target];
   if (!item) throw new Error(`llama.cpp has no asset for ${target}`);
-  const archive = join(buildDir, 'downloads', item.filename);
-  const url = `https://github.com/ggml-org/llama.cpp/releases/download/${manifest.version}/${item.filename}`;
-  await download(url, archive, item.sha256);
+  const archives = item.archives ?? [item];
+  if (archives.some((archive) => !archive.filename || !archive.sha256)) {
+    throw new Error(`llama.cpp ${target} has an invalid archive manifest`);
+  }
   const extracted = `${llamaStageDir}.extracted-${process.pid}`;
   const staged = `${llamaStageDir}.partial-${process.pid}`;
   await rm(extracted, { recursive: true, force: true });
   await rm(staged, { recursive: true, force: true });
   await mkdir(extracted, { recursive: true });
-  if (item.filename.endsWith('.zip')) {
-    await run('unzip', ['-q', item.filename, '-d', extracted], { cwd: dirname(archive) });
-  } else {
-    await run('tar', ['-xf', archive, '-C', extracted]);
+  for (const archiveItem of archives) {
+    const archive = join(buildDir, 'downloads', archiveItem.filename);
+    const url = `https://github.com/ggml-org/llama.cpp/releases/download/${manifest.version}/${archiveItem.filename}`;
+    await download(url, archive, archiveItem.sha256);
+    if (archiveItem.filename.endsWith('.zip')) {
+      await run('unzip', ['-qo', archiveItem.filename, '-d', extracted], { cwd: dirname(archive) });
+    } else {
+      await run('tar', ['-xf', archive, '-C', extracted]);
+    }
   }
   const serverName = target.startsWith('win32-') ? 'llama-server.exe' : 'llama-server';
   const server = await findFile(extracted, serverName);
-  if (!server) throw new Error(`${serverName} not found in ${item.filename}`);
+  if (!server) throw new Error(`${serverName} not found in ${target} archives`);
   const root = dirname(server);
   await mkdir(staged, { recursive: true });
   let stagedFiles = 0;
@@ -342,7 +358,13 @@ async function stageLlama() {
   await mkdir(dirname(llamaStageDir), { recursive: true });
   await rename(staged, llamaStageDir);
   await rm(extracted, { recursive: true, force: true });
-  await writeFile(join(llamaStageDir, '.source.json'), `${JSON.stringify({ version: manifest.version, ...item }, null, 2)}\n`);
+  const source = {
+    version: manifest.version,
+    target,
+    minimumDriver: item.minimumDriver,
+    archives,
+  };
+  await writeFile(join(llamaStageDir, '.source.json'), `${JSON.stringify(source, null, 2)}\n`);
   console.log(`llama.cpp ${manifest.version} server runtime staged for ${target}: ${stagedFiles + 1} files`);
 }
 
@@ -358,6 +380,9 @@ function isLlamaServerRuntimeFile(filename, serverName) {
   return lower.startsWith('libggml')
     || lower.startsWith('ggml')
     || lower === 'libomp.dll'
+    || /^cudart64_.*\.dll$/.test(lower)
+    || /^cublas64_.*\.dll$/.test(lower)
+    || /^cublaslt64_.*\.dll$/.test(lower)
     || lower.startsWith('libllama-server')
     || lower.startsWith('llama-server')
     || lower.startsWith('libllama-common')
@@ -383,7 +408,9 @@ async function stageRuntime() {
     throw new Error('apps/desktop/packaging/runtime/pnpm-lock.yaml is missing; run make lock once');
   }
   const installDir = join(runtimeBuildDir, 'install');
-  const runtimeStoreCacheDir = join(runtimeBuildDir, '.pnpm-store');
+  const runtimeStoreCacheDir = target.startsWith('win32-')
+    ? join(buildDir, 'runtime', target, '.pnpm-store')
+    : join(runtimeBuildDir, '.pnpm-store');
   const runtimeStoreDir = target.startsWith('win32-')
     ? join(installDir, '.pnpm-store')
     : join(buildDir, 'pnpm-store');
@@ -430,7 +457,9 @@ async function stageRuntime() {
   }
   await cp(join(toolsDir, 'pnpm', 'node_modules', 'pnpm'), join(partial, 'lib', 'node_modules', 'pnpm'), { recursive: true, dereference: false, preserveTimestamps: true, force: true, verbatimSymlinks: true });
   await pruneRuntimeDependencies(join(partial, 'lib', 'node_modules'));
-  await cp(llamaStageDir, join(partial, 'tools', 'llama'), { recursive: true, dereference: false, preserveTimestamps: true, verbatimSymlinks: true });
+  if (runtimeEdition === 'full') {
+    await cp(llamaStageDir, join(partial, 'tools', 'llama'), { recursive: true, dereference: false, preserveTimestamps: true, verbatimSymlinks: true });
+  }
   const pluginDestination = join(partial, 'lib', 'node_modules', '@local-dsh', 'local-dsh');
   await mkdir(pluginDestination, { recursive: true });
   await cp(join(pluginDir, 'package.json'), join(pluginDestination, 'package.json'));
@@ -465,29 +494,34 @@ async function stageRuntime() {
     join(runtimeSourceDir, 'pnpm-lock.yaml'),
     join(runtimeSourceDir, 'pnpm-workspace.yaml'),
     join(runtimeSourceDir, 'node-checksums.json'),
-    join(runtimeSourceDir, 'llama-checksums.json'),
     join(repo, 'scripts', 'run.mjs'),
     ...pluginFiles,
   ];
-  const runtimeId = `${target}-${await hashInputs(inputFiles)}`;
+  if (runtimeEdition === 'full') inputFiles.push(join(runtimeSourceDir, 'llama-checksums.json'));
+  const runtimeId = `${target}-${runtimeEdition}-${await hashInputs(inputFiles)}`;
   const packageManifest = await json(join(runtimeSourceDir, 'package.json'));
-  const llamaManifest = await json(join(runtimeSourceDir, 'llama-checksums.json'));
+  const llamaSource = runtimeEdition === 'full'
+    ? await json(join(llamaStageDir, '.source.json'))
+    : undefined;
   const manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     runtimeId,
     target,
+    runtimeEdition,
+    localInference: llamaSource === undefined ? null : {
+      version: llamaSource.version,
+      entry: llamaEntry,
+    },
     versions: {
       node: packageManifest.engines.node,
       pnpm: packageManifest.packageManager.replace(/^pnpm@/, ''),
       dsh: packageManifest.dependencies['@deepseek-ai/dsh'],
-      llamaCpp: llamaManifest.version,
       localDshPlugin: (await json(join(pluginDir, 'package.json'))).version,
     },
     entries: {
       node: target.startsWith('win32-') ? 'bin/node.exe' : 'bin/node',
       dsh: dshEntry,
       pnpm: pnpmEntry,
-      llamaServer: llamaEntry,
       localDshPlugin: 'lib/node_modules/@local-dsh/local-dsh',
     },
   };
@@ -700,6 +734,12 @@ async function signRuntime() {
 
 async function checkRuntime() {
   const manifest = await json(join(payloadDir, 'manifest.json'));
+  if (manifest.schemaVersion !== 2 || !['lite', 'full'].includes(manifest.runtimeEdition)) {
+    throw new Error('runtime manifest has an unsupported edition schema');
+  }
+  if ((manifest.runtimeEdition === 'lite') !== (manifest.localInference === null)) {
+    throw new Error('runtime edition and local inference capability are inconsistent');
+  }
   for (const [name, entry] of Object.entries(manifest.entries)) {
     if (!(await exists(join(payloadDir, entry)))) throw new Error(`missing ${name} entry: ${entry}`);
   }
@@ -720,13 +760,38 @@ async function checkRuntime() {
   await assertNativeArtifactsMatchTarget(payloadDir);
   const node = join(payloadDir, manifest.entries.node);
   const dsh = join(payloadDir, manifest.entries.dsh);
-  const llama = join(payloadDir, manifest.entries.llamaServer);
   const pnpm = join(payloadDir, manifest.entries.pnpm);
   const nodeVersion = (await run(node, ['--version'], { capture: true })).stdout.trim();
   const pnpmVersion = (await run(node, [pnpm, '--version'], { capture: true })).stdout.trim();
   const dshHelp = await run(node, [dsh, '--help'], { capture: true });
   if (!/DeepSeek|dsh/i.test(`${dshHelp.stdout}\n${dshHelp.stderr}`)) throw new Error('DSH help smoke test returned unexpected output');
-  const llamaVersion = await run(llama, ['--version'], { capture: true });
+  let llamaVersion = '';
+  let llamaDevices = '';
+  if (manifest.localInference === null) {
+    if (await exists(join(payloadDir, 'tools', 'llama'))) {
+      throw new Error('lite runtime unexpectedly contains llama.cpp');
+    }
+  } else {
+    const llama = join(payloadDir, manifest.localInference.entry);
+    if (!(await exists(llama))) throw new Error(`missing llama.cpp entry: ${manifest.localInference.entry}`);
+    llamaVersion = (await run(llama, ['--version'], { capture: true })).stdout.trim().split('\n')[0] || 'ok';
+  }
+  if (manifest.localInference !== null && target === 'win32-x64') {
+    const llama = join(payloadDir, manifest.localInference.entry);
+    const llamaFiles = await readdir(dirname(llama));
+    for (const [label, pattern] of [
+      ['ggml-cuda.dll', /^ggml-cuda\.dll$/i],
+      ['CUDA runtime', /^cudart64_.*\.dll$/i],
+      ['cuBLAS', /^cublas64_.*\.dll$/i],
+      ['cuBLAS Lt', /^cublaslt64_.*\.dll$/i],
+    ]) {
+      if (!llamaFiles.some((filename) => pattern.test(filename))) {
+        throw new Error(`CUDA runtime is missing ${label}`);
+      }
+    }
+    const devices = await run(llama, ['--list-devices'], { capture: true });
+    llamaDevices = `${devices.stdout}\n${devices.stderr}`.trim();
+  }
   const pluginManifest = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'local-dsh', 'package.json');
   const pluginClient = join(payloadDir, 'lib', 'node_modules', '@local-dsh', 'local-dsh', 'lib', 'client.js');
   if (!(await exists(pluginManifest)) || !(await exists(pluginClient))) throw new Error('Local DSH plugin is missing from the runtime');
@@ -826,7 +891,14 @@ async function checkRuntime() {
   if (!(await exists(checkMarker))) {
     await writeFile(checkMarker, `${JSON.stringify({ runtimeId: manifest.runtimeId, checkedAt: new Date().toISOString() }, null, 2)}\n`);
   }
-  console.log(`Runtime check passed: ${files} files, ${(bytes / 1024 / 1024).toFixed(1)} MiB, Node ${nodeVersion}, pnpm ${pnpmVersion}, llama.cpp ${llamaVersion.stdout.trim().split('\n')[0] || 'ok'}`);
+  const deviceLines = llamaDevices.split(/\r?\n/).filter(Boolean);
+  const deviceSummary = llamaDevices
+    ? `, devices: ${deviceLines.find((line) => /^\s*(?:CUDA|Vulkan|ROCm)\d+:/i.test(line)) ?? deviceLines[0] ?? 'checked'}`
+    : '';
+  const inferenceSummary = manifest.localInference === null
+    ? ', lite edition, local inference omitted'
+    : `, llama.cpp ${llamaVersion}${deviceSummary}`;
+  console.log(`Runtime check passed: ${files} files, ${(bytes / 1024 / 1024).toFixed(1)} MiB, Node ${nodeVersion}, pnpm ${pnpmVersion}${inferenceSummary}`);
 }
 
 async function packRuntime() {
@@ -841,9 +913,10 @@ async function packRuntime() {
   const archiveSha256 = await hashFile(archivePath);
   const archiveStat = await stat(archivePath);
   const outerManifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     runtimeId: manifest.runtimeId,
     target,
+    runtimeEdition: manifest.runtimeEdition,
     archive: basename(archivePath),
     archiveSha256,
     archiveSize: archiveStat.size,
@@ -872,7 +945,8 @@ async function tauri() {
     if (target.startsWith('win32-')) {
       const tauriConfig = await json(join(tauriDir, 'tauri.conf.json'));
       const bundleVersion = releaseBuild ? releaseMetadata().bundleVersion : tauriConfig.version;
-      buildConfig.mainBinaryName = `${tauriConfig.productName}_${bundleVersion}_${bundleArchitecture()}`;
+      const editionSuffix = runtimeEdition === 'lite' ? '_lite' : '';
+      buildConfig.mainBinaryName = `${tauriConfig.productName}_${bundleVersion}${editionSuffix}_${bundleArchitecture()}`;
     }
     if (Object.keys(buildConfig).length > 0) tauriArgs.push('--config', JSON.stringify(buildConfig));
   }
@@ -880,6 +954,7 @@ async function tauri() {
 }
 
 function bundleArchitecture() {
+  if (target === 'win32-x64') return 'x86';
   return target.endsWith('-arm64')
     ? 'arm64'
     : target.endsWith('-x64')
