@@ -14,7 +14,6 @@ use std::{
 
 use flate2::read::GzDecoder;
 use fs2::FileExt;
-use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 
 use crate::error::{AppError, AppResult};
@@ -62,10 +61,12 @@ pub fn install(app_local_data: &Path, on_install: impl FnOnce()) -> AppResult<In
             "embedded runtime archive size does not match manifest".into(),
         ));
     }
-    let runtimes = app_local_data.join("runtime");
-    fs::create_dir_all(&runtimes)
-        .map_err(|error| AppError::io("create runtime directory", &runtimes, error))?;
-    let lock_path = runtimes.join("install.lock");
+    fs::create_dir_all(app_local_data)
+        .map_err(|error| AppError::io("create app local data directory", app_local_data, error))?;
+    // The lock must live outside `runtime/`: an update clears that entire owned
+    // directory before extraction to avoid retaining old generations or needing
+    // enough free space for old and new runtimes at the same time.
+    let lock_path = app_local_data.join("runtime.install.lock");
     let lock_file = OpenOptions::new()
         .create(true)
         .read(true)
@@ -78,20 +79,19 @@ pub fn install(app_local_data: &Path, on_install: impl FnOnce()) -> AppResult<In
         .map_err(|error| AppError::io("lock runtime installation", &lock_path, error))?;
     let _lock = InstallLock(lock_file);
 
+    let runtimes = app_local_data.join("runtime");
+    fs::create_dir_all(&runtimes)
+        .map_err(|error| AppError::io("create runtime directory", &runtimes, error))?;
     let destination = runtimes.join(&outer.runtime_id);
     if is_complete(&destination, &outer)? {
         if let Ok(installed) = load_installed(destination.clone(), &outer) {
+            clear_runtime_directory(&runtimes, Some(&destination))?;
             return Ok(installed);
         }
     }
 
     on_install();
-    let actual_sha = format!("{:x}", Sha256::digest(ARCHIVE));
-    if actual_sha != outer.archive_sha256 {
-        return Err(AppError::Message(
-            "embedded runtime archive checksum does not match manifest".into(),
-        ));
-    }
+    clear_runtime_directory(&runtimes, None)?;
 
     let partial = runtimes.join(format!(
         ".partial-{}-{}",
@@ -112,7 +112,6 @@ pub fn install(app_local_data: &Path, on_install: impl FnOnce()) -> AppResult<In
     let manifest: RuntimeManifest = read_json(&partial.join("manifest.json"))?;
     validate_manifest(&manifest, &outer, &partial)?;
     let marker = InstalledMarker {
-        app_version: APP_BUILD_VERSION.to_owned(),
         runtime_id: outer.runtime_id.clone(),
         archive_sha256: outer.archive_sha256.clone(),
     };
@@ -132,6 +131,32 @@ pub fn install(app_local_data: &Path, on_install: impl FnOnce()) -> AppResult<In
     })
 }
 
+/// Remove every managed runtime entry except an optional validated current one.
+/// Build-time hashes identify the embedded archive; runtime installation never
+/// re-hashes the archive or installed files.
+fn clear_runtime_directory(root: &Path, keep: Option<&Path>) -> AppResult<()> {
+    let entries =
+        fs::read_dir(root).map_err(|error| AppError::io("read runtime directory", root, error))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| AppError::io("read runtime entry", root, error))?;
+        let path = entry.path();
+        if keep.is_some_and(|keep| path == keep) {
+            continue;
+        }
+        let file_type = entry
+            .file_type()
+            .map_err(|error| AppError::io("inspect runtime entry", &path, error))?;
+        if file_type.is_dir() && !file_type.is_symlink() {
+            fs::remove_dir_all(&path)
+                .map_err(|error| AppError::io("remove obsolete runtime directory", &path, error))?;
+        } else {
+            fs::remove_file(&path)
+                .map_err(|error| AppError::io("remove obsolete runtime file", &path, error))?;
+        }
+    }
+    Ok(())
+}
+
 fn is_complete(destination: &Path, outer: &OuterManifest) -> AppResult<bool> {
     let marker_path = destination.join(".installed.json");
     if !marker_path.is_file() {
@@ -140,9 +165,7 @@ fn is_complete(destination: &Path, outer: &OuterManifest) -> AppResult<bool> {
     let Ok(marker) = read_json::<InstalledMarker>(&marker_path) else {
         return Ok(false);
     };
-    Ok(marker.app_version == APP_BUILD_VERSION
-        && marker.runtime_id == outer.runtime_id
-        && marker.archive_sha256 == outer.archive_sha256)
+    Ok(marker.runtime_id == outer.runtime_id && marker.archive_sha256 == outer.archive_sha256)
 }
 
 fn load_installed(root: PathBuf, outer: &OuterManifest) -> AppResult<InstalledRuntime> {
@@ -267,4 +290,78 @@ fn unpack_safely(bytes: &[u8], destination: &Path) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::*;
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn test_directory(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "local-dsh-runtime-{name}-{}-{}",
+            std::process::id(),
+            TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    #[test]
+    fn clearing_runtime_directory_removes_every_managed_entry() {
+        let root = test_directory("clear-all");
+        fs::create_dir_all(root.join("old-runtime")).expect("create old runtime");
+        fs::create_dir_all(root.join(".partial-runtime")).expect("create partial runtime");
+        fs::write(root.join("install.lock"), b"legacy").expect("write legacy lock");
+
+        clear_runtime_directory(&root, None).expect("clear runtime directory");
+
+        assert_eq!(
+            fs::read_dir(&root).expect("read cleared runtime").count(),
+            0
+        );
+        fs::remove_dir(root).expect("remove test runtime root");
+    }
+
+    #[test]
+    fn clearing_runtime_directory_keeps_only_validated_current_runtime() {
+        let root = test_directory("keep-current");
+        let current = root.join("current-runtime");
+        fs::create_dir_all(&current).expect("create current runtime");
+        fs::write(current.join("manifest.json"), b"{}").expect("write current manifest");
+        fs::create_dir_all(root.join("old-runtime")).expect("create old runtime");
+
+        clear_runtime_directory(&root, Some(&current)).expect("clear obsolete runtimes");
+
+        assert!(current.join("manifest.json").is_file());
+        assert!(!root.join("old-runtime").exists());
+        fs::remove_dir_all(root).expect("remove test runtime root");
+    }
+
+    #[test]
+    fn installed_marker_identity_does_not_depend_on_app_version() {
+        let root = test_directory("marker-identity");
+        fs::create_dir_all(&root).expect("create marker runtime");
+        fs::write(
+            root.join(".installed.json"),
+            br#"{
+                "appVersion": "v0.0.1",
+                "runtimeId": "win32-x64-lite-test",
+                "archiveSha256": "build-time-sha"
+            }"#,
+        )
+        .expect("write legacy install marker");
+        let outer = OuterManifest {
+            schema_version: 2,
+            runtime_id: "win32-x64-lite-test".into(),
+            target: "win32-x64".into(),
+            runtime_edition: RuntimeEdition::Lite,
+            archive_sha256: "build-time-sha".into(),
+            archive_size: 1,
+        };
+
+        assert!(is_complete(&root, &outer).expect("read install marker"));
+        fs::remove_dir_all(root).expect("remove test runtime root");
+    }
 }

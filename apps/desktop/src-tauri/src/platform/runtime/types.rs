@@ -66,7 +66,6 @@ pub struct InstalledRuntime {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InstalledMarker {
-    pub(crate) app_version: String,
     pub(crate) runtime_id: String,
     pub(crate) archive_sha256: String,
 }

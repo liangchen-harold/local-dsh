@@ -132,6 +132,14 @@ DSH Home 是 DSH 定义的平台契约，不是 Local DSH 自己发明的路径�
 manifest 交叉校验。不得根据操作系统、产物文件名或文件是否偶然存在来推断能力，也不得把 edition
 复制到 `LocalModelsState` 或 DSH Settings。
 
+runtime ID 与 archive SHA256 只在 build 阶段计算。桌面 Host 不重新哈希内嵌 archive 或解压文件；
+它只比较 build manifest 与安装 marker 中的 `runtimeId`、`archiveSha256`，并做常数时间的 archive
+大小、manifest 结构和必要入口检查。应用版本本身不参与 runtime 完整性判断，内容未变化时直接复用。
+
+runtime 需要更新时，安装锁位于应用数据目录、而不是受管理的 `runtime/` 内。Host 在持锁状态下先
+清空整个 runtime 目录，再解压到唯一 partial 目录并校验后 rename，避免历史版本累积，也避免更新时
+同时占用新旧两份解压空间。当前 runtime 有效时只删除其他遗留目录，不重复解压。
+
 依赖边界保持为：
 
 ```text
