@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.1.3] - 2026-08-30
+
+11 commits since `v0.1.2` (2026-08-29), focused on the cross-platform desktop runtime, a lite edition without local inference, and desktop reliability.
+
+### Features
+
+- **feat(desktop): add lite runtime edition** — added a lite release that omits llama.cpp and local-model flows, while keeping the full native runtime available
+  ([dcebfbf](https://github.com/liangchen-harold/local-dsh/commit/dcebfbf))
+- **refactor: migrate to app/features/platform architecture** — reorganized the desktop host and DSH plugin around explicit app, feature, and platform layers
+  ([977f0e4](https://github.com/liangchen-harold/local-dsh/commit/977f0e4))
+- **feat(website): bump download link to v0.1.2 with release tooltip** — added release version, date, and size metadata to the website download button
+  ([3280608](https://github.com/liangchen-harold/local-dsh/commit/3280608))
+
+### Bug Fixes
+
+- **fix(build): default macOS to full runtime** — macOS builds now default to the full runtime edition
+  ([96ffd52](https://github.com/liangchen-harold/local-dsh/commit/96ffd52))
+- **fix(runtime): replace stale installs before extraction** — removes obsolete runtime generations before installing an update
+  ([5538f3f](https://github.com/liangchen-harold/local-dsh/commit/5538f3f))
+- **fix(desktop): unify cross-platform filesystem operations** — aligned filesystem handling across supported desktop platforms
+  ([047cdfd](https://github.com/liangchen-harold/local-dsh/commit/047cdfd))
+- **fix(desktop): clean up failed launches and align bridge contract** — cleans up failed launches and aligns the desktop control bridge contract
+  ([13e2166](https://github.com/liangchen-harold/local-dsh/commit/13e2166))
+- **fix(desktop): disable macOS overscroll bounce in webview** — prevents rubber-band scrolling at the WebView boundary on macOS
+  ([de2d175](https://github.com/liangchen-harold/local-dsh/commit/de2d175))
+- **fix(local-dsh): keep marketplace details link interactive** — marketplace details links remain clickable
+  ([2dd94ad](https://github.com/liangchen-harold/local-dsh/commit/2dd94ad))
+- **fix(local-dsh): contain escape in nested dialogs** — Escape now closes only the active nested dialog
+  ([478b72d](https://github.com/liangchen-harold/local-dsh/commit/478b72d))
+
+### Documentation
+
+- **docs: add changelog for v0.1.2** — added the v0.1.2 release notes
+  ([530dbd8](https://github.com/liangchen-harold/local-dsh/commit/530dbd8))
+
+---
+
 ## [0.1.2] - 2026-08-29
 
 15 commits since `v0.1.1` (2026-08-24), covering the desktop first-run flow, local inference, bundled plugin marketplaces, the website blog, and SEO.
@@ -50,6 +87,43 @@ First public release: a signed and notarized macOS (Apple silicon) DMG bundling 
 ---
 
 # 更新日志
+
+## [0.1.3] - 2026年8月30日
+
+自 `v0.1.2`（2026年8月29日）以来的 11 个提交，聚焦跨平台桌面端运行环境、不含本地推理的 lite 版，以及桌面端稳定性。
+
+### 新功能
+
+- **桌面端：新增 lite 运行环境版本** — 新增不含 llama.cpp 和本地模型流程的 lite 发行版，同时保留原生完整运行环境
+  （[dcebfbf](https://github.com/liangchen-harold/local-dsh/commit/dcebfbf)）
+- **重构：迁移至 app/features/platform 架构** — 按明确的 app、feature 与 platform 分层重组桌面端主机和 DSH 插件
+  （[977f0e4](https://github.com/liangchen-harold/local-dsh/commit/977f0e4)）
+- **官网：更新下载链接并新增发行信息提示** — 下载按钮展示发行版本、日期与文件大小
+  （[3280608](https://github.com/liangchen-harold/local-dsh/commit/3280608)）
+
+### 问题修复
+
+- **构建：macOS 默认使用完整运行环境** — macOS 构建默认使用完整运行环境版本
+  （[96ffd52](https://github.com/liangchen-harold/local-dsh/commit/96ffd52)）
+- **运行环境：解压前替换旧安装** — 安装更新前移除过时的运行环境版本
+  （[5538f3f](https://github.com/liangchen-harold/local-dsh/commit/5538f3f)）
+- **桌面端：统一跨平台文件系统操作** — 对齐各桌面平台的文件系统处理方式
+  （[047cdfd](https://github.com/liangchen-harold/local-dsh/commit/047cdfd)）
+- **桌面端：清理失败启动并对齐桥接协议** — 清理失败启动遗留状态，并对齐桌面端控制桥接协议
+  （[13e2166](https://github.com/liangchen-harold/local-dsh/commit/13e2166)）
+- **桌面端：禁用 macOS WebView 回弹滚动** — 防止 macOS 上滚动到 WebView 边界时出现橡皮筋回弹
+  （[de2d175](https://github.com/liangchen-harold/local-dsh/commit/de2d175)）
+- **本地端：保持市场详情链接可点击** — 插件市场的详情链接保持可点击状态
+  （[2dd94ad](https://github.com/liangchen-harold/local-dsh/commit/2dd94ad)）
+- **本地端：限制嵌套对话框中的 Escape** — Escape 只关闭当前活动的嵌套对话框
+  （[478b72d](https://github.com/liangchen-harold/local-dsh/commit/478b72d)）
+
+### 文档
+
+- **文档：新增 v0.1.2 更新日志** — 补充 v0.1.2 的发行说明
+  （[530dbd8](https://github.com/liangchen-harold/local-dsh/commit/530dbd8)）
+
+---
 
 ## [0.1.2] - 2026年8月29日
 

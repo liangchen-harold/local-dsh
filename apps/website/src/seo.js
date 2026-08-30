@@ -24,7 +24,7 @@ export function softwareStructuredData(copy) {
         description: copy.descriptionMeta,
         applicationCategory: 'DeveloperApplication',
         applicationSubCategory: 'AI Agent desktop client',
-        operatingSystem: 'macOS',
+        operatingSystem: ['macOS', 'Windows'],
         isAccessibleForFree: true,
         image: imageUrl,
         inLanguage: copy.lang,
