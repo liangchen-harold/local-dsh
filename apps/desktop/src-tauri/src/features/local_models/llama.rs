@@ -55,11 +55,17 @@ struct ProcessIdentity {
 #[serde(rename_all = "camelCase")]
 pub struct LlamaStatus {
     pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub model_alias: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub model_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
 

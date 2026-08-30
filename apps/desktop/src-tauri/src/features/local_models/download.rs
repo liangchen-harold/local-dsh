@@ -71,6 +71,7 @@ impl DownloadAttemptError {
 pub struct DownloadProgress {
     model_id: String,
     state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     file_role: Option<String>,
     downloaded_bytes: u64,
     verified_bytes: u64,
@@ -79,6 +80,7 @@ pub struct DownloadProgress {
     source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fallback_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
 }
 

@@ -47,6 +47,7 @@ struct ControlState {
     models: Vec<ModelStatus>,
     hardware: HardwareRecommendation,
     llama: LlamaStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
     legacy_selected_model_id: Option<String>,
     versions: ControlVersions,
 }
@@ -247,4 +248,75 @@ fn respond_json(request: Request, status: u16, value: &serde_json::Value) {
         .with_status_code(StatusCode(status))
         .with_header(content_type);
     let _ = request.respond(response);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STOPPED_STATE_FIXTURE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/control-bridge/state-stopped.json"
+    ));
+    const READY_STATE_FIXTURE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/control-bridge/state-ready.json"
+    ));
+
+    fn fixture_state(llama: LlamaStatus, legacy_selected_model_id: Option<String>) -> ControlState {
+        ControlState {
+            models: Vec::new(),
+            hardware: HardwareRecommendation {
+                platform: "macos".into(),
+                backend: None,
+                capacity_metric: None,
+                capacity_gib: None,
+                recommended_model_id: None,
+            },
+            llama,
+            legacy_selected_model_id,
+            versions: ControlVersions {
+                local_dsh: "v0.0.0-test",
+                dsh: "0.0.0-test".into(),
+                llama_cpp: "test".into(),
+                node: "0.0.0-test".into(),
+                pnpm: "0.0.0-test".into(),
+            },
+        }
+    }
+
+    fn assert_contract_fixture(state: ControlState, fixture: &str) {
+        let actual = serde_json::to_value(state).expect("serialize control state fixture");
+        let expected = serde_json::from_str::<serde_json::Value>(fixture)
+            .expect("parse shared control state fixture");
+
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn stopped_state_matches_shared_control_bridge_contract() {
+        assert_contract_fixture(
+            fixture_state(LlamaStatus::stopped(), None),
+            STOPPED_STATE_FIXTURE,
+        );
+    }
+
+    #[test]
+    fn ready_state_matches_shared_control_bridge_contract() {
+        assert_contract_fixture(
+            fixture_state(
+                LlamaStatus {
+                    state: "ready".into(),
+                    model_id: Some("test-model".into()),
+                    model_alias: Some("test-model-alias".into()),
+                    model_label: Some("Test Model".into()),
+                    endpoint: Some("http://127.0.0.1:12345".into()),
+                    context_window: Some(65_536),
+                    message: Some("ready for contract test".into()),
+                },
+                Some("legacy-model".into()),
+            ),
+            READY_STATE_FIXTURE,
+        );
+    }
 }

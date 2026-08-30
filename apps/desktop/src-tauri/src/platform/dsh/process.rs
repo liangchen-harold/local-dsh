@@ -93,6 +93,9 @@ pub fn launch_dsh(
         .map_err(|error| AppError::io("start DSH", &node, error))?;
 
     *state.dsh_child.lock().expect("DSH child state poisoned") = Some(child);
+    // 从这里开始，任何启动错误都必须回收刚拉起的子进程。只有 DSH 已就绪且
+    // WebView 成功切换到服务页面后，才能把进程所有权交给 DshState。
+    let mut launch_guard = DshLaunchGuard::new(app);
 
     let url = format!("http://127.0.0.1:{port}");
     let ready_wait = wait_until_ready(app, &url, &log_path)?;
@@ -128,7 +131,31 @@ pub fn launch_dsh(
     };
     state.set_status(app, ready);
     navigate(app.get_webview_window("main"), &url)?;
+    launch_guard.disarm();
     Ok(())
+}
+
+struct DshLaunchGuard<'a> {
+    app: &'a AppHandle,
+    armed: bool,
+}
+
+impl<'a> DshLaunchGuard<'a> {
+    fn new(app: &'a AppHandle) -> Self {
+        Self { app, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for DshLaunchGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            stop_dsh(self.app);
+        }
+    }
 }
 
 enum ReadyWait {

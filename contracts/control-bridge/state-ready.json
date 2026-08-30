@@ -1,0 +1,23 @@
+{
+  "models": [],
+  "hardware": {
+    "platform": "macos"
+  },
+  "llama": {
+    "state": "ready",
+    "modelId": "test-model",
+    "modelAlias": "test-model-alias",
+    "modelLabel": "Test Model",
+    "endpoint": "http://127.0.0.1:12345",
+    "contextWindow": 65536,
+    "message": "ready for contract test"
+  },
+  "legacySelectedModelId": "legacy-model",
+  "versions": {
+    "localDsh": "v0.0.0-test",
+    "dsh": "0.0.0-test",
+    "llamaCpp": "test",
+    "node": "0.0.0-test",
+    "pnpm": "0.0.0-test"
+  }
+}
