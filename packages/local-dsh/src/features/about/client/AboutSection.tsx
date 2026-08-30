@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import type { LocalDshVersions } from '../types.ts'
 import { request } from '../../../platform/client/api.ts'
+import { containNestedDialogEscape } from '../../../platform/client/dialog.ts'
 import { LICENSE_DETAILS, type LicenseProjectKey } from '../licenseDetails.ts'
 import type { LocalDshLocaleKey, LocalDshTranslate } from '../../../platform/client/locale.ts'
 
@@ -98,6 +99,7 @@ export function AboutSection({ t }: { t: LocalDshTranslate }): JSX.Element {
       className="localDshAbout__licenseDialog"
       tabIndex={-1}
       aria-labelledby={dialogTitleId}
+      onKeyDown={containNestedDialogEscape}
       onClose={() => { setSelectedProject(null) }}
       onClick={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close()

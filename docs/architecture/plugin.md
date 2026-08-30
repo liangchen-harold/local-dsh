@@ -59,6 +59,7 @@ packages/local-dsh/src/
    │  └─ types.ts               # Rust/TS 边界契约
    └─ client/
       ├─ api.ts                 # React 访问插件同源 API 的通用请求层
+      ├─ dialog.ts              # DSH 设置内二级对话框的 Escape 隔离
       ├─ locale.ts              # 跨 feature 的语言注册与类型
       ├─ styles.ts              # 全局样式组装
       └─ tauri.ts               # 外链打开和客户端错误上报

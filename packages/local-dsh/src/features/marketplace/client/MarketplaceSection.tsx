@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 
 import type { Marketplace } from '../types.ts'
 import { request } from '../../../platform/client/api.ts'
+import { containNestedDialogEscape } from '../../../platform/client/dialog.ts'
 import { MarketplaceOptions } from './MarketplaceOptions.tsx'
 import type { LocalDshTranslate } from '../../../platform/client/locale.ts'
 
@@ -77,6 +78,7 @@ export function MarketplaceSection({ t }: { t: LocalDshTranslate }): JSX.Element
       tabIndex={-1}
       aria-labelledby={refreshTitleId}
       aria-describedby={refreshDescriptionId}
+      onKeyDown={containNestedDialogEscape}
       onClose={() => { setRefreshPrompt(false) }}
       onClick={(event) => {
         if (event.target === event.currentTarget) refreshDialog.current?.close()
