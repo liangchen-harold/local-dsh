@@ -16,7 +16,10 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     error::{AppError, AppResult},
-    platform::runtime::{RuntimeState, safe_join},
+    platform::{
+        filesystem::atomic_file,
+        runtime::{RuntimeState, safe_join},
+    },
 };
 
 use super::{
@@ -514,15 +517,7 @@ fn write_llama_lease(app: &AppHandle, lease: &LlamaLease) -> AppResult<()> {
     let (service_dir, _, lease_path) = llama_service_paths(app)?;
     fs::create_dir_all(&service_dir)
         .map_err(|error| AppError::io("create llama service directory", &service_dir, error))?;
-    let temporary = service_dir.join(format!(".process-{}.part", std::process::id()));
-    fs::write(&temporary, serde_json::to_vec_pretty(lease)?)
-        .map_err(|error| AppError::io("write llama process lease", &temporary, error))?;
-    #[cfg(windows)]
-    if lease_path.exists() {
-        fs::remove_file(&lease_path)
-            .map_err(|error| AppError::io("replace llama process lease", &lease_path, error))?;
-    }
-    fs::rename(&temporary, &lease_path)
+    atomic_file::write(&lease_path, &serde_json::to_vec_pretty(lease)?)
         .map_err(|error| AppError::io("install llama process lease", &lease_path, error))?;
     Ok(())
 }

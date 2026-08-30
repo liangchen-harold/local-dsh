@@ -46,9 +46,16 @@ apps/desktop/src-tauri/src/
    │  ├─ mod.rs
    │  ├─ types.rs
    │  └─ state.rs
+   ├─ filesystem/
+   │  ├─ mod.rs
+   │  ├─ atomic_file.rs          # 跨平台原子文件发布
+   │  └─ directory_link.rs       # Unix symlink / Windows junction
    ├─ diagnostics.rs
    └─ locale.rs
 ```
+
+`platform/filesystem/` 对上提供统一的文件发布与目录链接语义，对下隔离操作系统差异。业务代码不直接
+判断 Windows 后删除目标文件，也不直接创建需要提权的 Windows 目录 symlink。
 
 ## `HostState` 拆分
 

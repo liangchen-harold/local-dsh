@@ -20,7 +20,7 @@ use super::{
     store::{self, InstalledFile, ModelInstallation},
     types::{ModelDefinition, ModelFile},
 };
-use crate::platform::dsh::home::dsh_home;
+use crate::platform::{dsh::home::dsh_home, filesystem::atomic_file};
 
 const DOWNLOAD_USER_AGENT: &str = concat!("Local-DSH/", env!("CARGO_PKG_VERSION"));
 const PRIMARY_SPEED_WINDOW: Duration = Duration::from_secs(20);
@@ -321,13 +321,7 @@ async fn download_model(
         }
         downloaded_bytes += file.size;
         verified_bytes += file.size;
-        if destination.exists() {
-            tokio::fs::remove_file(&destination)
-                .await
-                .map_err(|error| AppError::io("replace model file", &destination, error))?;
-        }
-        tokio::fs::rename(&part, &destination)
-            .await
+        atomic_file::replace(&part, &destination)
             .map_err(|error| AppError::io("install model file", &destination, error))?;
         remove_file_if_present_async(&source_marker, "remove model download source marker").await?;
     }
@@ -350,18 +344,7 @@ async fn download_model(
             .collect(),
     };
     let marker = directory.join("installation.json");
-    let temporary = directory.join("installation.json.part");
-    tokio::fs::write(&temporary, serde_json::to_vec_pretty(&installation)?)
-        .await
-        .map_err(|error| AppError::io("write model installation marker", &temporary, error))?;
-    #[cfg(windows)]
-    if marker.exists() {
-        tokio::fs::remove_file(&marker)
-            .await
-            .map_err(|error| AppError::io("replace model installation marker", &marker, error))?;
-    }
-    tokio::fs::rename(&temporary, &marker)
-        .await
+    atomic_file::write(&marker, &serde_json::to_vec_pretty(&installation)?)
         .map_err(|error| AppError::io("install model marker", &marker, error))?;
     Ok(())
 }

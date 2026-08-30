@@ -2,7 +2,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
-    sync::atomic::{AtomicU64, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
@@ -11,12 +10,14 @@ use serde_json::{Map, Value, json};
 use crate::error::{AppError, AppResult};
 
 use super::home::dsh_home;
-use crate::platform::runtime::{InstalledRuntime, safe_join};
+use crate::platform::{
+    filesystem::{atomic_file, directory_link},
+    runtime::{InstalledRuntime, safe_join},
+};
 
 /// 串行化 `cordis.patch.yml` 的读改写：Control Bridge 按请求并发线程处理，
 /// 仅靠 TS 队列不能保证 Rust 接口串行。
 static MARKETPLACE_PATCH_LOCK: Mutex<()> = Mutex::new(());
-static MARKETPLACE_PATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// 固定市场枚举。协议枚举必须向后兼容已有设置（`none`、`dshmarket`、`dsh-fish`）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -153,12 +154,11 @@ fn ensure_runtime_profile_module(
     fs::create_dir_all(parent)
         .map_err(|error| AppError::io("create Local DSH module fallback", parent, error))?;
 
-    match fs::symlink_metadata(&destination) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            let target = fs::read_link(&destination).map_err(|error| {
-                AppError::io("read Local DSH module fallback", &destination, error)
-            })?;
-            if target == source {
+    match directory_link::inspect(&destination)
+        .map_err(|error| AppError::io("inspect Local DSH module fallback", &destination, error))?
+    {
+        directory_link::DirectoryEntry::Link(target) => {
+            if paths_refer_to_same_entry(&target, source) {
                 return Ok(());
             }
             let runtime_directory = runtime.root.parent().ok_or_else(|| {
@@ -166,39 +166,31 @@ fn ensure_runtime_profile_module(
                     "resolve embedded runtime directory for module {package}"
                 ))
             })?;
-            if !replace_non_runtime_link && !target.starts_with(runtime_directory) {
+            if !replace_non_runtime_link && !path_is_within(&target, runtime_directory) {
                 return Ok(());
             }
         }
-        Ok(_) => return Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(AppError::io(
-                "inspect Local DSH module fallback",
-                &destination,
-                error,
-            ));
-        }
+        directory_link::DirectoryEntry::Other => return Ok(()),
+        directory_link::DirectoryEntry::Missing => {}
     }
 
-    let temporary = destination.with_extension(format!("link-{}", std::process::id()));
-    if temporary.exists() {
-        return Err(AppError::Message(format!(
-            "Local DSH module fallback temporary path already exists: {}",
-            temporary.display()
-        )));
-    }
-    create_directory_link(source, &temporary)
-        .map_err(|error| AppError::io("create Local DSH module fallback", &temporary, error))?;
-    #[cfg(windows)]
-    if fs::symlink_metadata(&destination).is_ok() {
-        fs::remove_file(&destination).map_err(|error| {
-            AppError::io("replace Local DSH module fallback", &destination, error)
-        })?;
-    }
-    fs::rename(&temporary, &destination)
+    directory_link::replace(source, &destination)
         .map_err(|error| AppError::io("install Local DSH module fallback", &destination, error))?;
     Ok(())
+}
+
+fn paths_refer_to_same_entry(left: &Path, right: &Path) -> bool {
+    match (fs::canonicalize(left), fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => left == right,
+    }
+}
+
+fn path_is_within(path: &Path, parent: &Path) -> bool {
+    match (fs::canonicalize(path), fs::canonicalize(parent)) {
+        (Ok(path), Ok(parent)) => path.starts_with(parent),
+        _ => path.starts_with(parent),
+    }
 }
 
 fn remove_legacy_profile_plugin(profile: &Path) -> AppResult<()> {
@@ -314,20 +306,7 @@ fn set_marketplace_at(path: &Path, marketplace: Marketplace) -> AppResult<()> {
 }
 
 fn write_patch_atomically(path: &Path, contents: &str) -> AppResult<()> {
-    // 唯一临时文件名（pid + 计数器），避免并发写入覆盖彼此的 part 文件。
-    let temporary = path.with_extension(format!(
-        "yml.part-{}-{}",
-        std::process::id(),
-        MARKETPLACE_PATCH_COUNTER.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::write(&temporary, contents)
-        .map_err(|error| AppError::io("write Local DSH profile patch", &temporary, error))?;
-    #[cfg(windows)]
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|error| AppError::io("replace Local DSH profile patch", path, error))?;
-    }
-    fs::rename(&temporary, path)
+    atomic_file::write(path, contents.as_bytes())
         .map_err(|error| AppError::io("install Local DSH profile patch", path, error))?;
     Ok(())
 }
@@ -361,12 +340,17 @@ fn development_plugin_source() -> Option<PathBuf> {
 }
 
 fn remove_directory_entry(path: &Path) -> std::io::Result<()> {
+    match directory_link::inspect(path)? {
+        directory_link::DirectoryEntry::Missing => return Ok(()),
+        directory_link::DirectoryEntry::Link(_) => return directory_link::remove(path),
+        directory_link::DirectoryEntry::Other => {}
+    }
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
-    if metadata.file_type().is_symlink() || metadata.is_file() {
+    if metadata.is_file() {
         fs::remove_file(path)
     } else if metadata.is_dir() {
         fs::remove_dir_all(path)
@@ -375,31 +359,10 @@ fn remove_directory_entry(path: &Path) -> std::io::Result<()> {
     }
 }
 
-#[cfg(unix)]
-fn create_directory_link(source: &Path, destination: &Path) -> std::io::Result<()> {
-    std::os::unix::fs::symlink(source, destination)
-}
-
-#[cfg(windows)]
-fn create_directory_link(source: &Path, destination: &Path) -> std::io::Result<()> {
-    std::os::windows::fs::symlink_dir(source, destination)
-}
-
 fn write_json_atomically(path: &Path, value: &Value) -> AppResult<()> {
-    let temporary = path.with_extension("json.part");
     let mut data = serde_json::to_vec_pretty(value)?;
     data.push(b'\n');
-    if fs::read(path).is_ok_and(|current| current == data) {
-        return Ok(());
-    }
-    fs::write(&temporary, data)
-        .map_err(|error| AppError::io("write Local DSH profile", &temporary, error))?;
-    #[cfg(windows)]
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|error| AppError::io("replace Local DSH profile", path, error))?;
-    }
-    fs::rename(&temporary, path)
+    atomic_file::write_if_changed(path, &data)
         .map_err(|error| AppError::io("install Local DSH profile", path, error))?;
     Ok(())
 }

@@ -49,8 +49,8 @@ platform  横向平台能力
 ## platform：横向能力
 
 `platform` 放置会被多个纵向功能使用的底层能力：DSH Home、DSH 进程、profile 与插件命令；内置
-runtime 的解包、校验与版本管理；桌面端进程、路径、语言和诊断能力；TypeScript 插件对 DSH 官方
-API 和 Rust Control Bridge 的访问。
+runtime 的解包、校验与版本管理；跨平台文件发布与目录链接；桌面端进程、路径、语言和诊断能力；
+TypeScript 插件对 DSH 官方 API 和 Rust Control Bridge 的访问。
 
 DSH 是横向平台能力，不是纵向 feature，因此统一放在 `platform/dsh/`。
 
